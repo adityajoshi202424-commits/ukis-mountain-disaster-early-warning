@@ -366,13 +366,19 @@ class UnifiedHazardFeedRegistry:
         return [adapter.get_status() for adapter in self.adapters.values()]
 
     async def fetch_all_alerts(self, district: Optional[str] = None) -> Dict[str, Any]:
+        import asyncio
+
+        adapters = list(self.adapters.values())
+        responses = await asyncio.gather(
+            *(adapter.fetch_alerts(district=district) for adapter in adapters),
+            return_exceptions=True,
+        )
         all_alerts: List[CapAlertItem] = []
-        for adapter in self.adapters.values():
-            try:
-                alerts = await adapter.fetch_alerts(district=district)
-                all_alerts.extend(alerts)
-            except Exception as ex:
-                logger.error("Failed to query hazard adapter", adapter=adapter.adapter_name, error=str(ex))
+        for adapter, res in zip(adapters, responses):
+            if isinstance(res, Exception):
+                logger.error("Failed to query hazard adapter", adapter=adapter.adapter_name, error=str(res))
+            else:
+                all_alerts.extend(res)
 
         # Filter by district if specified
         if district and district != "ALL":

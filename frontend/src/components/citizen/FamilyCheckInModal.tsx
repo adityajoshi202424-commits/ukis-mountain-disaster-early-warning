@@ -28,7 +28,7 @@ export function FamilyCheckInModal({ isOpen, onClose }: FamilyCheckInModalProps)
       const res = await fetch(`/api/v1/citizen/check-in/status?phone=${encodeURIComponent(queryPhone.trim())}`);
       if (!res.ok) throw new Error('Search failed');
       const data = await res.json();
-      setResults(data.records || []);
+      setResults(data.family_status || data.records || []);
     } catch {
       setError('Could not complete safety check-in lookup. Please check network.');
     } finally {

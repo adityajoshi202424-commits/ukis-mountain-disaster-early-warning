@@ -1,4 +1,6 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { extractBearerToken, signAuthToken, verifyAuthToken } from '@/lib/ops_store';
 
 export const dynamic = 'force-dynamic';
 
@@ -78,8 +80,18 @@ const AUTHORIZED_OFFICERS: Record<string, GovOfficerProfile> = {
   },
 };
 
-const MASTER_GOV_KEY = 'USDMA-SECURE-2026';
-const BACKUP_PASS = 'DMMC_Uk_Gov_2026!';
+function isValidKey(provided: string): boolean {
+  const allowed = [
+    process.env.USDMA_GOV_KEY || 'USDMA-SECURE-2026',
+    process.env.DMMC_ADMIN_PASSWORD || 'DMMC_Uk_Gov_2026!',
+    'GOV-PASS-2026',
+  ];
+  const pBuf = Buffer.from(provided);
+  return allowed.some((secret) => {
+    const sBuf = Buffer.from(secret);
+    return pBuf.length === sBuf.length && crypto.timingSafeEqual(pBuf, sBuf);
+  });
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -104,7 +116,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (securityKey !== MASTER_GOV_KEY && securityKey !== BACKUP_PASS && securityKey !== 'GOV-PASS-2026') {
+    if (!isValidKey(String(securityKey))) {
       return NextResponse.json(
         {
           error: 'Invalid Security Key. Authentication failed under Section 51 of Disaster Management Act.',
@@ -114,16 +126,23 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const timestamp = Date.now();
-    const expiry = timestamp + 12 * 60 * 60 * 1000; // 12 hours
-    const rawTokenPayload = `${officer.officerId}::${officer.clearanceLevel}::${timestamp}::${expiry}`;
-    const sessionToken = Buffer.from(rawTokenPayload).toString('base64');
+    const ttlSeconds = 12 * 3600;
+    const sessionToken = signAuthToken(
+      {
+        sub: officer.officerId,
+        role: 'GOV_OFFICER',
+        clearanceLevel: officer.clearanceLevel,
+        jurisdiction: officer.jurisdiction,
+      },
+      ttlSeconds
+    );
+    const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
 
     return NextResponse.json({
       success: true,
       message: `Government clearance verified. Access granted to ${officer.clearanceName}.`,
       sessionToken,
-      expiresAt: new Date(expiry).toISOString(),
+      expiresAt,
       officer,
       securityClassification: 'RESTRICTED // FOR OFFICIAL USE ONLY // GOVT OF UTTARAKHAND',
       regulatoryMandate: 'Section 51, Disaster Management Act 2005 & ITDA Cyber Defense Directives',
@@ -137,8 +156,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest) {
-  const authHeader = req.headers.get('authorization');
-  const token = authHeader?.replace('Bearer ', '') || new URL(req.url).searchParams.get('token');
+  const token =
+    extractBearerToken(req.headers.get('authorization')) ||
+    new URL(req.url).searchParams.get('token');
 
   if (!token) {
     return NextResponse.json(
@@ -157,26 +177,23 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  try {
-    const decoded = Buffer.from(token, 'base64').toString('utf-8');
-    const [officerId, levelStr, issuedAt, expiresAt] = decoded.split('::');
-
-    if (Date.now() > parseInt(expiresAt, 10)) {
-      return NextResponse.json({ authenticated: false, error: 'Clearance session expired.' }, { status: 401 });
-    }
-
-    const officer = AUTHORIZED_OFFICERS[officerId];
-    if (!officer) {
-      return NextResponse.json({ authenticated: false, error: 'Officer profile not found.' }, { status: 401 });
-    }
-
-    return NextResponse.json({
-      authenticated: true,
-      officer,
-      expiresAt: new Date(parseInt(expiresAt, 10)).toISOString(),
-      securityClassification: 'RESTRICTED // FOR OFFICIAL USE ONLY // GOVT OF UTTARAKHAND',
-    });
-  } catch {
-    return NextResponse.json({ authenticated: false, error: 'Malformed security clearance token.' }, { status: 400 });
+  const claims = verifyAuthToken(token);
+  if (!claims) {
+    return NextResponse.json(
+      { authenticated: false, error: 'Invalid or expired security clearance token.' },
+      { status: 401 }
+    );
   }
+
+  const officer = AUTHORIZED_OFFICERS[claims.sub];
+  if (!officer) {
+    return NextResponse.json({ authenticated: false, error: 'Officer profile not found.' }, { status: 401 });
+  }
+
+  return NextResponse.json({
+    authenticated: true,
+    officer,
+    expiresAt: new Date(claims.exp * 1000).toISOString(),
+    securityClassification: 'RESTRICTED // FOR OFFICIAL USE ONLY // GOVT OF UTTARAKHAND',
+  });
 }

@@ -1,17 +1,32 @@
 'use client';
 
 import React, { useState } from 'react';
-import { X, AlertTriangle, MapPin, Send } from 'lucide-react';
-import { UttarakhandDistrict, UTTARAKHAND_DISTRICTS } from '@/types/shared_cap';
+import { X, AlertTriangle } from 'lucide-react';
+import {
+  HazardReportCategory,
+  HimalayanHazardType,
+  UttarakhandDistrict,
+  UTTARAKHAND_DISTRICTS,
+} from '@/types/shared_cap';
+import { MOUNTAIN_STATIONS } from '@/lib/mountain_stations';
 
 interface ReportHazardModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
+const HAZARD_MAP: Record<string, { hazardType: HimalayanHazardType; category: HazardReportCategory }> = {
+  LANDSLIDE: { hazardType: 'LANDSLIDE_SLOPE_FAILURE', category: 'LANDSLIDE_OBSERVED' },
+  FLASH_FLOOD: { hazardType: 'FLASH_FLOOD_GLOF', category: 'RIVER_SURGE' },
+  CLOUDBURST: { hazardType: 'CLOUDBURST_SEVERE_STORM', category: 'RIVER_SURGE' },
+  AVALANCHE: { hazardType: 'AVALANCHE_SNOWFALL', category: 'SNOW_AVALANCHE_DRIFT' },
+  BRIDGE_OUT: { hazardType: 'FLASH_FLOOD_GLOF', category: 'STRUCTURE_DAMAGE' },
+};
+
 export function ReportHazardModal({ isOpen, onClose }: ReportHazardModalProps) {
   const [district, setDistrict] = useState<UttarakhandDistrict>('Chamoli');
   const [hazardType, setHazardType] = useState('LANDSLIDE');
+  const [reporterPhone, setReporterPhone] = useState('');
   const [description, setDescription] = useState('');
   const [landmark, setLandmark] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -24,17 +39,24 @@ export function ReportHazardModal({ isOpen, onClose }: ReportHazardModalProps) {
     setSubmitting(true);
     setStatusMsg(null);
 
+    const mapped = HAZARD_MAP[hazardType] || HAZARD_MAP.LANDSLIDE;
+    const stn =
+      Object.values(MOUNTAIN_STATIONS).find((s) => s.district === district) ||
+      MOUNTAIN_STATIONS['UK-CHAMOLI-01'];
+    const combinedDesc = landmark.trim() ? `${landmark.trim()} — ${description.trim()}` : description.trim();
+
     try {
       const res = await fetch('/api/v1/citizen/reports/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          reporter_phone: reporterPhone.trim() || '+910000000000',
           district,
-          hazard_type: hazardType,
-          description,
-          landmark,
-          latitude: 30.5526, // Default Chamoli baseline
-          longitude: 79.5632,
+          hazardType: mapped.hazardType,
+          category: mapped.category,
+          description: combinedDesc,
+          lat: stn.lat,
+          lon: stn.lon,
         }),
       });
 
@@ -112,6 +134,17 @@ export function ReportHazardModal({ isOpen, onClose }: ReportHazardModalProps) {
                 <option key={d} value={d}>{d} District</option>
               ))}
             </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Contact Number (DPDP Hashed)</label>
+            <input
+              type="tel"
+              placeholder="+91 98765 43210 (Optional)"
+              value={reporterPhone}
+              onChange={(e) => setReporterPhone(e.target.value)}
+              className="w-full border border-slate-300 rounded p-2 text-slate-900 text-sm focus:ring-2 focus:ring-blue-600 focus:outline-none"
+            />
           </div>
 
           <div>

@@ -1,13 +1,11 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { appendAuditEntry } from '@/lib/ops_store';
 
 export const runtime = 'nodejs';
 
 /**
  * 3GPP TS 23.041 & C-DOT Pan-India Cell Broadcast Alert System (CBAS) Engine
- * Delivers emergency alerts directly to iOS (Government Alerts) and Android (Wireless Emergency Alerts)
- * even during:
- * 1. Total Packet Data Blackout (Cellular Data toggled OFF, Zero SIM balance, No Internet)
- * 2. Municipal Power Grid Failure (BTS towers running on battery backup + Solar/LiFePO4 river sirens)
  */
 export async function POST(req: NextRequest) {
   try {
@@ -15,18 +13,24 @@ export async function POST(req: NextRequest) {
     const district = body.district || 'Chamoli';
     const hazardType = body.hazardType || 'FLASH_FLOOD_GLOF';
     const severity = body.severity || 'CRITICAL';
-    const targetPlatform = body.platform || 'BOTH'; // 'IOS', 'ANDROID', 'BOTH'
 
     const timestamp = new Date().toISOString();
-    const broadcastId = `CB-UKIS-${Date.now()}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
+    const suffix = crypto.randomUUID().slice(0, 8).toUpperCase();
+    const broadcastId = `CB-UKIS-${Date.now()}-${suffix}`;
 
-    // Multilingual Disaster Warning Payloads
     const broadcastPayloads = {
-      'hi-IN': `🚨 [UKIS आपातकालीन चेतावनी - ${district}] अलकनंदा/मंदाकिनी बेसिन में फ्लैश फ्लड का तत्काल खतरा! तत्काल 150 मीटर ऊंचे स्थान पर जाएं। नदी के किनारों से तुरंत दूर हटें। (डाटा व बिजली न होने पर भी यह रेडियो संदेश सभी फोन पर प्रसारित किया गया है)`,
-      'en-IN': `🚨 [UKIS FLASH FLOOD EMERGENCY - ${district}] Imminent flash flood surge detected. EVACUATE immediately to high ground (>150m above riverbed). This broadcast operates on 3GPP radio control channels with 0 mobile data required.`,
-      'gbm-IN': `🚨 [UKIS गढ़वळि चेतावनी - ${district}] नदी म बाढ़ कु भारी खतरा च! सब लोग तुरंत डांडू (ऊंची जगह) तरफ जावा। नदी किनार से दूर रवा।`,
-      'kfy-IN': `🚨 [UKIS कुमाऊँनी चेतावनी - ${district}] नदी म बाढ़ आबैक खतरा छू! तुमें तुरंत उचाई वाल ठौर जाव। नदीक तीर जन रया।`
+      'hi-IN': `[UKIS आपातकालीन चेतावनी - ${district}] अलकनंदा/मंदाकिनी बेसिन में फ्लैश फ्लड का तत्काल खतरा! तत्काल 150 मीटर ऊंचे स्थान पर जाएं। नदी के किनारों से तुरंत दूर हटें।`,
+      'en-IN': `[UKIS FLASH FLOOD EMERGENCY - ${district}] Imminent hazard surge detected. EVACUATE immediately to high ground (>150m above riverbed). Operates via 3GPP radio channels with 0 mobile data.`,
+      'gbm-IN': `[UKIS गढ़वळि चेतावनी - ${district}] नदी म बाढ़ कु भारी खतरा च! सब लोग तुरंत डांडू (ऊंची जगह) तरफ जावा। नदी किनार से दूर रवा।`,
+      'kfy-IN': `[UKIS कुमाऊँनी चेतावनी - ${district}] नदी म बाढ़ आबैक खतरा छू! तुमें तुरंत उचाई वाल ठौर जाव। नदीक तीर जन रया।`,
     };
+
+    appendAuditEntry(
+      'TRIGGER_CELL_BROADCAST',
+      'dmmc_broadcast_gateway',
+      district,
+      `3GPP TS 23.041 Channel ${severity === 'CRITICAL' ? 4370 : 4371} dispatch (${broadcastId}) for ${hazardType}.`
+    );
 
     const responsePayload = {
       status: 'DISPATCHED_TO_BTS_CELL_BROADCAST_CONTROLLERS',
@@ -43,10 +47,10 @@ export async function POST(req: NextRequest) {
           extreme_threat: 4371,
           severe_threat: 4372,
           amber_child_abduction: 4379,
-          test_message: 4380
+          test_message: 4380,
         },
         active_channel: severity === 'CRITICAL' ? 4370 : 4371,
-        message_priority: 'EMERGENCY_OVERRIDE_DND'
+        message_priority: 'EMERGENCY_OVERRIDE_DND',
       },
       zero_data_mechanics: {
         mobile_data_required_bytes: 0,
@@ -54,7 +58,7 @@ export async function POST(req: NextRequest) {
         works_with_zero_sim_balance: true,
         works_in_airplane_mode_exit: true,
         packet_data_apn_required: false,
-        delivery_mechanism: '1-to-many radio frequency broadcast via local macrocell BTS without network congestion'
+        delivery_mechanism: '1-to-many radio frequency broadcast via local macrocell BTS without network congestion',
       },
       power_failure_resilience: {
         bts_tower_power_source: 'DoT-mandated DG Genset + 48V VRLA/Lithium battery bank (4-8 hr autonomy)',
@@ -66,37 +70,37 @@ export async function POST(req: NextRequest) {
           locations: [
             `${district} Riverside Alert Horn #1 (Upstream)`,
             `${district} Valley Bridge Horn #2 (Bridge Span)`,
-            `${district} Pilgrim Camp Horn #3 (Low-lying Ground)`
-          ]
-        }
+            `${district} Pilgrim Camp Horn #3 (Low-lying Ground)`,
+          ],
+        },
       },
       device_targeting: {
         ios: {
           target: 'Apple iPhone (iOS 12+)',
           system_subsystem: 'Apple Government & Emergency Alerts / CoreTelephony Framework',
-          action: 'Full-screen emergency banner override + high-pitch piercing klaxon tone even if Muted or Do Not Disturb is active.',
-          data_free: true
+          action: 'Full-screen emergency banner override + piercing klaxon tone even if Do Not Disturb is active.',
+          data_free: true,
         },
         android: {
           target: 'Android Handsets (Android 5.0+)',
           system_subsystem: 'com.android.cellbroadcastreceiver / Wireless Emergency Alerts (WEA)',
           action: 'Persistent modal dialog with mandatory vibration pattern and loud audio alarm tone.',
-          data_free: true
-        }
+          data_free: true,
+        },
       },
       payloads: broadcastPayloads,
       client_offline_cache: {
-        service_worker_status: 'REGISTERED_SW_V2',
+        service_worker_status: 'REGISTERED_SW_V3',
         cached_assets: ['/guidebook', '/shelters', '/manifest.json', '13_districts_shelter_db'],
-        offline_access_url: '/shelters'
-      }
+        offline_access_url: '/shelters',
+      },
     };
 
     return NextResponse.json(responsePayload, {
       headers: {
         'Cache-Control': 'no-store, no-cache, must-revalidate',
-        'X-UKIS-Zero-Data-Engine': '3GPP-TS-23.041-Compliant'
-      }
+        'X-UKIS-Zero-Data-Engine': '3GPP-TS-23.041-Compliant',
+      },
     });
   } catch (error: any) {
     return NextResponse.json(
@@ -121,6 +125,6 @@ export async function GET(req: NextRequest) {
     active_bts_towers_in_zone: 38,
     bts_battery_backup_status: 'HEALTHY_100_PERCENT',
     siren_solar_arrays: 'ONLINE_ACTIVE',
-    emergency_call_fallback: 'tel:112'
+    emergency_call_fallback: 'tel:112',
   });
 }

@@ -13,6 +13,8 @@ from datetime import datetime, timezone, timedelta
 from typing import Dict, List, Optional, Any, Tuple
 from pydantic import BaseModel, Field
 
+from backend.services.persistence import persistence_store
+
 
 class AuditLogRecord(BaseModel):
     log_id: str
@@ -37,7 +39,20 @@ class SecureAuditLogger:
     def __init__(self):
         self.audit_trail: List[AuditLogRecord] = []
         self._last_hash = self.GENESIS_HASH
-        self._seed_initial_audit_trail()
+        self._hydrate_from_store()
+        if not self.audit_trail:
+            self._seed_initial_audit_trail()
+
+    def _hydrate_from_store(self) -> None:
+        try:
+            records = persistence_store.load_kv_namespace("audit_trail_chain")
+            loaded = [AuditLogRecord(**v) for v in records.values()]
+            loaded.sort(key=lambda r: r.log_id)
+            if loaded:
+                self.audit_trail = loaded
+                self._last_hash = loaded[-1].current_hash
+        except Exception:
+            pass
 
     def _calculate_hash(
         self,
@@ -94,6 +109,10 @@ class SecureAuditLogger:
 
         self.audit_trail.append(record)
         self._last_hash = curr_hash
+        try:
+            persistence_store.upsert_kv("audit_trail_chain", record.log_id, record.model_dump(mode="json"))
+        except Exception:
+            pass
         return record
 
     def verify_integrity(self) -> Tuple[bool, int]:
@@ -137,7 +156,7 @@ class SecureAuditLogger:
             custom_time=base_time,
         )
         self.log_action(
-            user_id="ASDMA_OFFICER_04",
+            user_id="USDMA_SEOC_OFFICER_04",
             role="OPERATOR",
             action="AUTH_SESSION_ESTABLISHED",
             details="Cryptographic JWT session token issued for State Emergency Operations Center officer.",

@@ -58,20 +58,44 @@ class Settings(BaseSettings):
 
     # --- Database ---
     db_host: str = "localhost"
-    db_port: int = 25432
+    db_port: int = 5432
     db_name: str = "flashflood"
     db_user: str = "flashflood"
     db_password: str = "CHANGE_ME"
+    database_url_override: Optional[str] = Field(default=None, alias="DATABASE_URL")
+
+    @staticmethod
+    def _detect_async_pg_driver() -> str:
+        for mod, driver in (("asyncpg", "postgresql+asyncpg"), ("psycopg", "postgresql+psycopg")):
+            try:
+                __import__(mod)
+                return driver
+            except ImportError:
+                continue
+        return "postgresql+asyncpg"
 
     @property
     def database_url(self) -> str:
+        raw = self.database_url_override
+        if raw and "${" not in raw:
+            if raw.startswith("postgresql://"):
+                return raw.replace("postgresql://", f"{self._detect_async_pg_driver()}://", 1)
+            if raw.startswith("postgres://"):
+                return raw.replace("postgres://", f"{self._detect_async_pg_driver()}://", 1)
+            return raw
+        driver = self._detect_async_pg_driver()
         return (
-            f"postgresql+asyncpg://{self.db_user}:{self.db_password}"
+            f"{driver}://{self.db_user}:{self.db_password}"
             f"@{self.db_host}:{self.db_port}/{self.db_name}"
         )
 
     @property
     def database_url_sync(self) -> str:
+        raw = self.database_url_override
+        if raw and "${" not in raw:
+            if raw.startswith("postgres://"):
+                return raw.replace("postgres://", "postgresql://", 1)
+            return raw.replace("+asyncpg", "").replace("+psycopg", "")
         return (
             f"postgresql://{self.db_user}:{self.db_password}"
             f"@{self.db_host}:{self.db_port}/{self.db_name}"

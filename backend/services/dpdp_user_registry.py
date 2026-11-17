@@ -80,11 +80,47 @@ class RegisteredSubscriber(BaseModel):
     retention_expiry_epoch: float = Field(default_factory=lambda: time.time() + (365 * 86400))
 
 
+from backend.services.persistence import persistence_store
+
+
+class _PersistedSubscribersDict(dict):
+    """Dict that mirrors `.clear()` to SQLite WAL so test fixtures stay clean."""
+
+    def clear(self) -> None:
+        super().clear()
+        try:
+            persistence_store.execute("DELETE FROM dpdp_subscribers")
+        except Exception:
+            pass
+
+
 class DpdpUserRegistry:
-    """In-memory thread-safe DPDP 2023 subscriber storage with cryptographic blinding."""
+    """Thread-safe DPDP 2023 subscriber storage with cryptographic blinding and WAL persistence."""
 
     def __init__(self):
-        self._subscribers: Dict[str, RegisteredSubscriber] = {}
+        self._subscribers: Dict[str, RegisteredSubscriber] = _PersistedSubscribersDict()
+        self._hydrate_from_store()
+
+    def _hydrate_from_store(self) -> None:
+        try:
+            rows = persistence_store.execute("SELECT * FROM dpdp_subscribers")
+            for r in rows:
+                sub = RegisteredSubscriber(
+                    subscriber_id=r["subscriber_id"],
+                    encrypted_phone=r["encrypted_phone"],
+                    phone_hash=r["phone_hash"],
+                    device_token=r["device_token"],
+                    locale=r["locale"],
+                    district=r["district"],
+                    lat=r["lat"],
+                    lon=r["lon"],
+                    registered_at_epoch=float(r["registered_at_epoch"]),
+                    purpose=r["purpose"],
+                    retention_expiry_epoch=float(r["retention_expiry_epoch"]),
+                )
+                self._subscribers[sub.subscriber_id] = sub
+        except Exception as exc:
+            logger.warning("Failed to hydrate DPDP subscriber registry", error=str(exc))
 
     @staticmethod
     def _hash_phone(phone: str) -> str:
@@ -135,6 +171,38 @@ class DpdpUserRegistry:
             lon=lon,
         )
         self._subscribers[sub_id] = subscriber
+        try:
+            persistence_store.execute(
+                """
+                INSERT INTO dpdp_subscribers (
+                    subscriber_id, encrypted_phone, phone_hash, device_token,
+                    locale, district, lat, lon, registered_at_epoch, purpose, retention_expiry_epoch
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(subscriber_id) DO UPDATE SET
+                    encrypted_phone = excluded.encrypted_phone,
+                    device_token = excluded.device_token,
+                    locale = excluded.locale,
+                    district = excluded.district,
+                    lat = excluded.lat,
+                    lon = excluded.lon,
+                    retention_expiry_epoch = excluded.retention_expiry_epoch
+                """,
+                (
+                    subscriber.subscriber_id,
+                    subscriber.encrypted_phone,
+                    subscriber.phone_hash,
+                    subscriber.device_token,
+                    subscriber.locale,
+                    subscriber.district,
+                    subscriber.lat,
+                    subscriber.lon,
+                    subscriber.registered_at_epoch,
+                    subscriber.purpose,
+                    subscriber.retention_expiry_epoch,
+                ),
+            )
+        except Exception as exc:
+            logger.warning("Failed to persist DPDP subscriber", error=str(exc))
         logger.info("DPDP Subscriber registered/updated", sub_id=sub_id, district=district, locale=norm_locale)
         return subscriber
 
@@ -153,6 +221,10 @@ class DpdpUserRegistry:
 
         for t in targets:
             del self._subscribers[t]
+            try:
+                persistence_store.execute("DELETE FROM dpdp_subscribers WHERE subscriber_id = ?", (t,))
+            except Exception as exc:
+                logger.warning("Failed to delete persisted DPDP subscriber", error=str(exc))
 
         deleted = len(targets) > 0
         if deleted:

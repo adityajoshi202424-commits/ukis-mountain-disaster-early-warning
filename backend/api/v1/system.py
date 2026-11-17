@@ -93,8 +93,8 @@ async def list_regions():
                     "lon": REGION_CONFIG["center_lon"],
                 },
                 "zoom": REGION_CONFIG["default_zoom"],
-                "flood_season": REGION_CONFIG["flood_season"],
-                "available_providers": REGION_CONFIG["available_providers"],
+                "flood_season": REGION_CONFIG.get("flood_season", "June - September (Monsoon) & Snowmelt"),
+                "available_providers": REGION_CONFIG.get("available_providers", ["open_meteo", "glofas", "open_meteo_elevation", "usgs", "osm"]),
             }
         ],
         "notice": "Additional regions can be added without rewriting core logic.",

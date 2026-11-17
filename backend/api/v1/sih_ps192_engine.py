@@ -453,16 +453,16 @@ def get_geospatial_layers(
             "geometry": {
                 "type": "Polygon",
                 "coordinates": [[
-                    [89.92, 26.00],
-                    [90.05, 26.00],
-                    [90.05, 26.06],
-                    [89.92, 26.06],
-                    [89.92, 26.00],
+                    [79.52, 30.52],
+                    [79.64, 30.52],
+                    [79.64, 30.58],
+                    [79.52, 30.58],
+                    [79.52, 30.52],
                 ]],
             },
             "properties": {
                 "layer": "gfm_satellite",
-                "name": "Sentinel-1 SAR Inundation Extent",
+                "name": "Sentinel-1 SAR Flash-Flood & Debris Extent (Chamoli - Alaknanda)",
                 "sensor": "CEMS Sentinel-1A C-Band SAR",
                 "backscatter_db": -18.4,
                 "inundation_area_sq_km": 42.8,
@@ -476,11 +476,11 @@ def get_geospatial_layers(
             "geometry": {
                 "type": "Polygon",
                 "coordinates": [[
-                    [89.85, 25.95],
-                    [90.15, 25.95],
-                    [90.15, 26.15],
-                    [89.85, 26.15],
-                    [89.85, 25.95],
+                    [79.48, 30.48],
+                    [79.68, 30.48],
+                    [79.68, 30.62],
+                    [79.48, 30.62],
+                    [79.48, 30.48],
                 ]],
             },
             "properties": {

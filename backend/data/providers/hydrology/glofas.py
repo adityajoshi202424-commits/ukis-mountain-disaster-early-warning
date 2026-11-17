@@ -17,11 +17,13 @@ import structlog
 from backend.data.providers.base import (
     DataProvider,
     DataProvenance,
+    LoopSafeAsyncClient,
     Observation,
     ObservationBatch,
     ProviderStatus,
     QualityStatus,
 )
+from backend.services.resilient_cache import resilient_cache
 
 logger = structlog.get_logger(__name__)
 
@@ -32,7 +34,11 @@ class GloFASRiverDischargeProvider(DataProvider):
     """Provider for real river discharge observations from GloFAS via Open-Meteo."""
 
     def __init__(self):
-        self._client = httpx.AsyncClient(timeout=25.0)
+        self._client_pool = LoopSafeAsyncClient(timeout=20.0, max_connections=20, max_keepalive=10)
+
+    @property
+    def _client(self) -> httpx.AsyncClient:
+        return self._client_pool.get()
 
     @property
     def name(self) -> str:
@@ -156,8 +162,12 @@ class GloFASRiverDischargeProvider(DataProvider):
     ) -> Dict[str, Any]:
         """
         Fetch real daily river discharge (m³/s) for a given coordinate.
-        Returns actual GloFAS hydrological model output with full provenance.
+        Returns actual GloFAS hydrological model output with full provenance (300s cached).
         """
+        cache_key = f"glofas:{round(latitude, 3)}:{round(longitude, 3)}:{forecast_days}"
+        cached = resilient_cache.get(cache_key)
+        if cached is not None:
+            return cached
         try:
             resp = await self._client.get(
                 FLOOD_API_URL,
@@ -191,7 +201,7 @@ class GloFASRiverDischargeProvider(DataProvider):
                     default=None,
                 )
 
-                return {
+                result = {
                     "status": "ONLINE",
                     "provider": self.name,
                     "source_url": self.source_url,
@@ -202,6 +212,8 @@ class GloFASRiverDischargeProvider(DataProvider):
                     "peak_forecast_cumecs": peak_forecast,
                     "daily_forecast": series,
                 }
+                resilient_cache.set(cache_key, result, ttl_seconds=300)
+                return result
             logger.warning("glofas_fetch_failed", status=resp.status_code, lat=latitude, lon=longitude)
             return {
                 "status": "SOURCE_UNAVAILABLE",
@@ -225,7 +237,7 @@ class GloFASRiverDischargeProvider(DataProvider):
             }
 
     async def close(self):
-        await self._client.aclose()
+        await self._client_pool.close_all()
 
 
 glofas_provider = GloFASRiverDischargeProvider()

@@ -129,9 +129,9 @@ class ResNetUNetHydroModel(BaseFloodModel):
         if using_backup_radar:
             reasons.append("[FAILOVER ACTIVE: Operating on secondary Sentinel-3 radar altimetry]")
 
-        # Dynamic risk spatial grid for GIS rendering (lat/lon points surrounding the active center)
-        base_lat = 26.02
-        base_lon = 89.98
+        # Dynamic risk spatial grid for GIS rendering (lat/lon points surrounding Chamoli-Joshimath Uttarakhand hub)
+        base_lat = 30.5526
+        base_lon = 79.5632
         grid_points = []
         for i, d_lat in enumerate([-0.03, -0.015, 0.0, 0.015, 0.03]):
             for j, d_lon in enumerate([-0.03, -0.015, 0.0, 0.015, 0.03]):

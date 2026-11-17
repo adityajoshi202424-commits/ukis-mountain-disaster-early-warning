@@ -26,11 +26,13 @@ import structlog
 from backend.data.providers.base import (
     DataProvider,
     DataProvenance,
+    LoopSafeAsyncClient,
     Observation,
     ObservationBatch,
     ProviderStatus,
     QualityStatus,
 )
+from backend.services.resilient_cache import resilient_cache
 
 logger = structlog.get_logger(__name__)
 
@@ -83,9 +85,13 @@ class OpenMeteoProvider(DataProvider):
     """
 
     def __init__(self):
-        self._client = httpx.AsyncClient(timeout=30.0)
+        self._client_pool = LoopSafeAsyncClient(timeout=20.0, max_connections=30, max_keepalive=15)
         self._last_successful_fetch: Optional[datetime] = None
         self._last_error: Optional[str] = None
+
+    @property
+    def _client(self) -> httpx.AsyncClient:
+        return self._client_pool.get()
 
     @property
     def name(self) -> str:
@@ -202,7 +208,8 @@ class OpenMeteoProvider(DataProvider):
     async def _fetch_forecast(
         self, latitude: float, longitude: float
     ) -> dict:
-        """Fetch current forecast from Open-Meteo."""
+        """Fetch current forecast from Open-Meteo with 120s resilient TTL cache."""
+        cache_key = f"om_fc:{round(latitude, 3)}:{round(longitude, 3)}"
         params = {
             "latitude": latitude,
             "longitude": longitude,
@@ -212,9 +219,14 @@ class OpenMeteoProvider(DataProvider):
             "timezone": "UTC",
         }
 
-        response = await self._client.get(FORECAST_URL, params=params)
-        response.raise_for_status()
-        return response.json()
+        async def _fetcher() -> dict:
+            response = await self._client.get(FORECAST_URL, params=params)
+            response.raise_for_status()
+            return response.json()
+
+        return await resilient_cache.get_or_fetch_resilient(
+            cache_key, _fetcher, ttl_seconds=120
+        )
 
     async def _fetch_historical(
         self,
@@ -223,19 +235,27 @@ class OpenMeteoProvider(DataProvider):
         start_time: datetime,
         end_time: datetime,
     ) -> dict:
-        """Fetch historical weather from Open-Meteo archive."""
+        """Fetch historical weather from Open-Meteo archive with 3600s resilient TTL cache."""
+        start_str = start_time.strftime("%Y-%m-%d")
+        end_str = end_time.strftime("%Y-%m-%d")
+        cache_key = f"om_hist:{round(latitude, 3)}:{round(longitude, 3)}:{start_str}:{end_str}"
         params = {
             "latitude": latitude,
             "longitude": longitude,
             "hourly": ",".join(HOURLY_VARIABLES),
-            "start_date": start_time.strftime("%Y-%m-%d"),
-            "end_date": end_time.strftime("%Y-%m-%d"),
+            "start_date": start_str,
+            "end_date": end_str,
             "timezone": "UTC",
         }
 
-        response = await self._client.get(HISTORICAL_URL, params=params)
-        response.raise_for_status()
-        return response.json()
+        async def _fetcher() -> dict:
+            response = await self._client.get(HISTORICAL_URL, params=params)
+            response.raise_for_status()
+            return response.json()
+
+        return await resilient_cache.get_or_fetch_resilient(
+            cache_key, _fetcher, ttl_seconds=3600
+        )
 
     def _parse_response(
         self,
@@ -458,6 +478,6 @@ class OpenMeteoProvider(DataProvider):
             }
 
     async def close(self):
-        """Close the HTTP client."""
-        await self._client.aclose()
+        """Close pooled HTTP clients."""
+        await self._client_pool.close_all()
 

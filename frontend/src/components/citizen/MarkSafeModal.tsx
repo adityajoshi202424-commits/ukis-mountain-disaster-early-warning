@@ -34,10 +34,10 @@ export function MarkSafeModal({ isOpen, onClose }: MarkSafeModalProps) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          phone_number: phoneNumber,
+          phone: phoneNumber,
           status: status,
           district: district,
-          linked_family_phones: linkedList,
+          linked_contacts: linkedList,
         }),
       });
 
@@ -71,7 +71,7 @@ export function MarkSafeModal({ isOpen, onClose }: MarkSafeModalProps) {
       const res = await fetch('/api/v1/citizen/check-in/delete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone_number: phoneNumber }),
+        body: JSON.stringify({ phone: phoneNumber }),
       });
       if (res.ok) {
         alert('Your records have been permanently erased from DMMC servers.');
@@ -99,11 +99,10 @@ export function MarkSafeModal({ isOpen, onClose }: MarkSafeModalProps) {
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-sm">
           {message && (
             <div
-              className={`p-3 rounded text-xs font-bold ${
-                message.type === 'success'
-                  ? 'bg-emerald-50 text-emerald-900 border border-emerald-300'
-                  : 'bg-red-50 text-red-900 border border-red-300'
-              }`}
+              className={`p-3 rounded text-xs font-bold ${message.type === 'success'
+                ? 'bg-emerald-50 text-emerald-900 border border-emerald-300'
+                : 'bg-red-50 text-red-900 border border-red-300'
+                }`}
             >
               {message.text}
             </div>
@@ -129,15 +128,14 @@ export function MarkSafeModal({ isOpen, onClose }: MarkSafeModalProps) {
                   type="button"
                   key={st}
                   onClick={() => setStatus(st)}
-                  className={`p-2 rounded text-xs font-bold border transition-colors ${
-                    status === st
-                      ? st === 'SAFE'
-                        ? 'bg-emerald-700 text-white border-emerald-700'
-                        : st === 'EVACUATED'
+                  className={`p-2 rounded text-xs font-bold border transition-colors ${status === st
+                    ? st === 'SAFE'
+                      ? 'bg-emerald-700 text-white border-emerald-700'
+                      : st === 'EVACUATED'
                         ? 'bg-blue-700 text-white border-blue-700'
                         : 'bg-red-700 text-white border-red-700'
-                      : 'border-slate-200 text-slate-700 hover:bg-slate-50'
-                  }`}
+                    : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
                 >
                   {st.replace('_', ' ')}
                 </button>

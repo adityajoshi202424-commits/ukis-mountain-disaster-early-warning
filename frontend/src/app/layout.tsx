@@ -1,14 +1,16 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { GlobalStatusBar } from '@/components/layout/GlobalStatusBar';
-import { GovNavbar } from '@/components/layout/GovNavbar';
 import { LanguageProvider } from '@/context/LanguageContext';
+
+export const viewport: Viewport = {
+  themeColor: '#B91C1C',
+};
 
 export const metadata: Metadata = {
   title: 'UKIS 2026 (P-011) | AI Mountain Disaster Early-Warning Intelligence — USDMA Devbhoomi',
   description: 'Uttarakhand State Disaster Management Authority & ITDA Uttarakhand Early-Warning Platform for Mountain Hazards (GLOF, Landslides, Slopes, Cloudbursts, Seismicity). Hosted on NIC MeghRaj Cloud.',
   manifest: '/manifest.json',
-  themeColor: '#B91C1C',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',

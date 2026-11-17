@@ -410,6 +410,9 @@ async def get_current_hydrology(
     river_surge_m_hr = cached["river_surge_m_hr"]
     danger_level_m = cached["danger_level_m"]
     warning_level_m = cached["warning_level_m"]
+    active_source = cached.get("source", "CWC_PHYSICAL_RIVER_GAUGE")
+    data_quality = cached.get("data_quality", "LIVE")
+    missing_inputs: list[str] = cached.get("missing_inputs", [])
 
     return {
         "station_id": station_id,
@@ -550,7 +553,7 @@ from fastapi import Response
 async def get_active_disaster_alerts(
     mode: str = Query(default="LIVE_PRODUCTION", description="'LIVE_PRODUCTION' | 'HISTORICAL_REPLAY' | 'SIMULATION'"),
     format: str = Query(default="json", description="'json' | 'cap_xml'"),
-    target_language: str = Query(default="en", description="'en' | 'hi' | 'as' | 'bn' | 'bdo' | 'mni' | 'syl'"),
+    target_language: str = Query(default="en", description="'en' | 'hi' | 'gar' | 'kum' | 'jau' | 'sa'"),
 ):
     """
     Active Disaster Alerts & CAP v1.2 Generation with Multi-lingual Vernacular Mapping.
@@ -566,7 +569,7 @@ async def get_active_disaster_alerts(
         for a in alerts:
             cap_single = f"""<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
   <identifier>{a.alert_id}</identifier>
-  <sender>earlywarning@asdma.gov.in</sender>
+  <sender>usdma.eoc@uk.gov.in</sender>
   <sent>{a.created_at.isoformat()}</sent>
   <status>{'Draft' if mode != 'LIVE_PRODUCTION' else 'Actual'}</status>
   <msgType>Alert</msgType>

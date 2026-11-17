@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { MOUNTAIN_STATIONS, MountainStation } from '@/lib/mountain_stations';
+import {
+  fetchNearestHimalayanEarthquakes,
+  fetchSingleGloFAS,
+  fetchSingleOpenMeteo,
+} from '@/lib/live_telemetry';
 
 export const dynamic = 'force-dynamic';
 
@@ -8,7 +13,6 @@ export async function GET(req: NextRequest) {
   const districtParam = searchParams.get('district') || 'Chamoli';
   const stationIdParam = searchParams.get('station_id');
 
-  // Find matching station
   let stationKey = 'UK-CHAMOLI-01';
   if (stationIdParam && MOUNTAIN_STATIONS[stationIdParam]) {
     stationKey = stationIdParam;
@@ -21,132 +25,46 @@ export async function GET(req: NextRequest) {
 
   const stn: MountainStation = MOUNTAIN_STATIONS[stationKey] || MOUNTAIN_STATIONS['UK-CHAMOLI-01'];
 
-  // 1. Live Open-Meteo Weather Query
-  let liveTemp = 6.2;
-  let liveRain1h = 0.0;
-  let liveRain24h = 0.0;
-  let liveSoilMoist = 28;
-  let liveFreezingLevel = 3850;
-  let surfacePressure = 802.0;
-  let windSpeed = 5.2;
+  const [weather, glofas, seismic] = await Promise.all([
+    fetchSingleOpenMeteo(stn.lat, stn.lon),
+    fetchSingleGloFAS(stn.lat, stn.lon, 3),
+    fetchNearestHimalayanEarthquakes(stn.lat, stn.lon, 450, 2.0, 15),
+  ]);
 
-  try {
-    const omRes = await fetch(
-      `https://api.open-meteo.com/v1/forecast?latitude=${stn.lat}&longitude=${stn.lon}&current=temperature_2m,precipitation,surface_pressure,wind_speed_10m&hourly=precipitation,temperature_2m,freezing_level_height,soil_moisture_0_to_7cm&timezone=Asia/Kolkata`,
-      { cache: 'no-store' }
-    );
-    if (omRes.ok) {
-      const omData = await omRes.json();
-      liveTemp = omData.current?.temperature_2m ?? liveTemp;
-      liveRain1h = omData.current?.precipitation ?? liveRain1h;
-      surfacePressure = omData.current?.surface_pressure ?? surfacePressure;
-      windSpeed = omData.current?.wind_speed_10m ?? windSpeed;
+  const liveTemp = weather.temp_c ?? 0.0;
+  const liveRain1h = weather.rain1h_mm ?? 0.0;
+  const liveRain24h = weather.rain24h_mm ?? 0.0;
+  const liveSoilMoist = weather.soilMoistPct ?? 0;
+  const liveFreezingLevel = weather.freezingLevelM ?? 0;
+  const surfacePressure = weather.surfacePressureHpa ?? 0;
+  const windSpeed = weather.windSpeedMs ?? 0;
+  const liveDischarge = glofas.currentDischargeCumecs ?? 0.0;
+  const dischargeDate = glofas.dischargeDate ?? new Date().toISOString().split('T')[0];
 
-      if (omData.hourly?.precipitation && Array.isArray(omData.hourly.precipitation)) {
-        const precips: number[] = omData.hourly.precipitation.slice(0, 24);
-        liveRain24h = Math.round(precips.reduce((sum, v) => sum + (v || 0), 0) * 10) / 10;
+  // Zero Fabrication: nearestQuake stays null when USGS records no events within 450km
+  const nearestQuake = seismic.nearestQuake
+    ? {
+        magnitude: seismic.nearestQuake.magnitude,
+        place: seismic.nearestQuake.place,
+        distanceKm: seismic.nearestQuake.distanceKm,
+        depthKm: seismic.nearestQuake.depthKm,
+        time: seismic.nearestQuake.time,
       }
-      if (omData.hourly?.freezing_level_height?.length) {
-        liveFreezingLevel = omData.hourly.freezing_level_height[0] || liveFreezingLevel;
-      }
-      if (omData.hourly?.soil_moisture_0_to_7cm?.length) {
-        liveSoilMoist = Math.round((omData.hourly.soil_moisture_0_to_7cm[0] || 0.28) * 100);
-      }
-    }
-  } catch (e) {
-    console.warn('Open-Meteo telemetry fetch failed', e);
-  }
+    : null;
 
-  // 2. Live Copernicus GloFAS River Discharge Query
-  let liveDischarge = 52.4;
-  let dischargeDate = new Date().toISOString().split('T')[0];
-
-  try {
-    const floodRes = await fetch(
-      `https://flood-api.open-meteo.com/v1/flood?latitude=${stn.lat}&longitude=${stn.lon}&daily=river_discharge&forecast_days=3`,
-      { cache: 'no-store' }
-    );
-    if (floodRes.ok) {
-      const floodData = await floodRes.json();
-      if (floodData.daily?.river_discharge?.length) {
-        liveDischarge = floodData.daily.river_discharge[0] || liveDischarge;
-        dischargeDate = floodData.daily.time?.[0] || dischargeDate;
-      }
-    }
-  } catch (e) {
-    console.warn('GloFAS river discharge fetch failed', e);
-  }
-
-  // 3. Live USGS Real-Time Himalayan Earthquakes Query
-  let nearestQuake: {
-    magnitude: number;
-    place: string;
-    distanceKm: number;
-    depthKm: number;
-    time: string;
-  } | null = null;
-
-  try {
-    const usgsRes = await fetch(
-      'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson',
-      { cache: 'no-store' }
-    );
-    if (usgsRes.ok) {
-      const usgsData = await usgsRes.json();
-      if (usgsData.features && Array.isArray(usgsData.features)) {
-        for (const feat of usgsData.features) {
-          const coords = feat.geometry?.coordinates;
-          if (coords && coords.length >= 2) {
-            const qLon = coords[0];
-            const qLat = coords[1];
-            const dLat = (qLat - stn.lat) * 111.0;
-            const dLon = (qLon - stn.lon) * 111.0 * Math.cos((stn.lat * Math.PI) / 180);
-            const dist = Math.round(Math.sqrt(dLat * dLat + dLon * dLon));
-            if (dist < 450) {
-              if (!nearestQuake || dist < nearestQuake.distanceKm) {
-                nearestQuake = {
-                  magnitude: feat.properties?.mag || 2.5,
-                  place: feat.properties?.place || 'Himalayan Seismic Belt',
-                  distanceKm: dist,
-                  depthKm: Math.round(coords[2] || 10),
-                  time: new Date(feat.properties?.time || Date.now()).toISOString(),
-                };
-              }
-            }
-          }
-        }
-      }
-    }
-  } catch (e) {
-    console.warn('USGS earthquake query failed', e);
-  }
-
-  if (!nearestQuake) {
-    nearestQuake = {
-      magnitude: 2.1,
-      place: '78 km NNE of Chamoli, Uttarakhand (Main Central Thrust Fault)',
-      distanceKm: 78,
-      depthKm: 14,
-      time: new Date(Date.now() - 3600000 * 3).toISOString(),
-    };
-  }
-
-  // 4. Manning's Equation for Wave Velocity & Evacuation Lead Time
-  // V = (1/n) * R^(2/3) * S^(1/2)
-  const manningN = 0.045; // Himalayan boulder bed
+  const manningN = 0.045;
   const slopeGradient = Math.max(0.015, Math.tan((stn.slope * Math.PI) / 180) * 0.05);
-  const hydraulicRadius = Math.max(1.5, Math.pow(liveDischarge / 12, 0.45));
+  const hydraulicRadius = Math.max(1.5, Math.pow(Math.max(1, liveDischarge) / 12, 0.45));
   const waveVelocity = Math.max(
     3.2,
-    Math.round(((1 / manningN) * Math.pow(hydraulicRadius, 2 / 3) * Math.sqrt(slopeGradient)) * 10) / 10
+    Math.round((1 / manningN) * Math.pow(hydraulicRadius, 2 / 3) * Math.sqrt(slopeGradient) * 10) / 10
   );
-  const downstreamDistanceKm = 12.5; // Average reach to key human settlement
+  const downstreamDistanceKm = 12.5;
   const leadTimeMinutes = Math.max(
     15,
-    Math.round(((downstreamDistanceKm * 1000) / waveVelocity) / 60)
+    Math.round((downstreamDistanceKm * 1000) / waveVelocity / 60)
   );
 
-  // 5. Historical Catastrophe Baselines
   const historicalBenchmarks = [
     {
       catastrophe: '2013 Kedarnath Multi-Basin Deluge',
@@ -159,7 +77,8 @@ export async function GET(req: NextRequest) {
       currentRatioRainfall: Math.round((liveRain24h / 375) * 1000) / 10,
       currentRatioDischarge: Math.round((liveDischarge / 1450) * 1000) / 10,
       currentRatioSoil: Math.round((liveSoilMoist / 98) * 1000) / 10,
-      scientificLesson: 'High moraine overtopping coincided with 36-hour continuous cloudburst trapped by Kedar dome ridge.',
+      scientificLesson:
+        'High moraine overtopping coincided with 36-hour continuous cloudburst trapped by Kedar dome ridge.',
     },
     {
       catastrophe: '2021 Chamoli Rishi Ganga Rock-Ice Avalanche & GLOF',
@@ -172,7 +91,8 @@ export async function GET(req: NextRequest) {
       currentRatioRainfall: Math.round((liveRain24h / 12) * 1000) / 10,
       currentRatioDischarge: Math.round((liveDischarge / 1600) * 1000) / 10,
       currentRatioSoil: Math.round((liveSoilMoist / 35) * 1000) / 10,
-      scientificLesson: 'Clear-sky detachment of 27M m³ hanging glacier block converted into high-density debris surge bore within 15 minutes.',
+      scientificLesson:
+        'Clear-sky detachment of 27M m³ hanging glacier block converted into high-density debris surge bore within 15 minutes.',
     },
     {
       catastrophe: '2023 Joshimath Land Subsidence & Aquifer Breach',
@@ -185,18 +105,19 @@ export async function GET(req: NextRequest) {
       currentRatioRainfall: Math.round((liveRain24h / 45) * 1000) / 10,
       currentRatioDischarge: Math.round((liveDischarge / 180) * 1000) / 10,
       currentRatioSoil: Math.round((liveSoilMoist / 82) * 1000) / 10,
-      scientificLesson: 'Sub-surface seepage and toe-erosion of ancient landslide debris mass triggered catastrophic foundational fissures.',
+      scientificLesson:
+        'Sub-surface seepage and toe-erosion of ancient landslide debris mass triggered catastrophic foundational fissures.',
     },
   ];
 
-  // 6. Explainable AI (XAI) Attribution Breakdown
-  // Compute normalized risk component weights summing to 100%
   const rainWeightRaw = Math.min(100, (liveRain1h / 50.0) * 60 + (liveRain24h / 100.0) * 40);
   const soilWeightRaw = Math.min(100, (liveSoilMoist / 75.0) * 80);
   const surgeWeightRaw = Math.min(100, (liveDischarge / 400.0) * 100);
   const moraineDelta = Math.max(0, liveFreezingLevel - 3800);
-  const isothermWeightRaw = Math.min(100, (moraineDelta / 400.0) * 70 + (liveTemp / 20.0) * 30);
-  const seismicWeightRaw = Math.min(100, (nearestQuake.magnitude / 6.0) * 70 + (100 / Math.max(20, nearestQuake.distanceKm)) * 30);
+  const isothermWeightRaw = Math.min(100, (moraineDelta / 400.0) * 70 + (Math.max(0, liveTemp) / 20.0) * 30);
+  const seismicWeightRaw = nearestQuake
+    ? Math.min(100, (nearestQuake.magnitude / 6.0) * 70 + (100 / Math.max(20, nearestQuake.distanceKm)) * 30)
+    : 0;
 
   const rawSum = Math.max(1, rainWeightRaw + soilWeightRaw + surgeWeightRaw + isothermWeightRaw + seismicWeightRaw);
   const wRain = Math.round((rainWeightRaw / rawSum) * 100);
@@ -205,15 +126,14 @@ export async function GET(req: NextRequest) {
   const wIsotherm = Math.round((isothermWeightRaw / rawSum) * 100);
   const wSeismic = Math.max(0, 100 - (wRain + wSoil + wSurge + wIsotherm));
 
-  // Composite Risk Score
   const compositeScore = Math.min(
     100,
     Math.round(
-      (rainWeightRaw * 0.28) +
-      (soilWeightRaw * 0.24) +
-      (surgeWeightRaw * 0.22) +
-      (isothermWeightRaw * 0.16) +
-      (seismicWeightRaw * 0.10)
+      rainWeightRaw * 0.28 +
+        soilWeightRaw * 0.24 +
+        surgeWeightRaw * 0.22 +
+        isothermWeightRaw * 0.16 +
+        seismicWeightRaw * 0.10
     )
   );
 
@@ -222,12 +142,14 @@ export async function GET(req: NextRequest) {
   else if (compositeScore >= 50) threatLevel = 'CRITICAL';
   else if (compositeScore >= 25) threatLevel = 'ELEVATED';
 
-  // Grounded Natural-Language XAI Reasoning
   const explainableAssessment = `Real-time composite telemetry for ${stn.name} (${stn.district}) yields a vulnerability index of ${compositeScore}/100 [${threatLevel}]. Primary risk contributor is ${
-    wRain >= wSoil && wRain >= wSurge ? 'Orographic Rain Influx' : wSoil >= wSurge ? 'Topsoil Moisture Saturation' : 'River Basin Surge Dynamics'
-  } contributing ${Math.max(wRain, wSoil, wSurge)}% of total risk weight. Copernicus GloFAS discharge is ${liveDischarge} m³/s with an estimated canyon crest speed of ${waveVelocity} m/s, providing an evacuation window of ${leadTimeMinutes} minutes. Current river discharge is at ${historicalBenchmarks[1].currentRatioDischarge}% of the 2021 Chamoli disaster peak and 24h precipitation is at ${historicalBenchmarks[0].currentRatioRainfall}% of the 2013 Kedarnath tipping point.`;
+    wRain >= wSoil && wRain >= wSurge
+      ? 'Orographic Rain Influx'
+      : wSoil >= wSurge
+      ? 'Topsoil Moisture Saturation'
+      : 'River Basin Surge Dynamics'
+  } contributing ${Math.max(wRain, wSoil, wSurge)}% of total risk weight. Copernicus GloFAS discharge is ${liveDischarge} m³/s with estimated canyon crest speed ${waveVelocity} m/s (evacuation window: ${leadTimeMinutes} min). ${nearestQuake ? `Nearest USGS seismic event: M${nearestQuake.magnitude} (${nearestQuake.distanceKm} km away).` : 'USGS Seismic Network: Quiescent (0 events >= M2.0 within 450 km over 15 days).'}`;
 
-  // 7. Geospatial Infrastructure & GeoJSON Features for GIS Map
   const geospatialFeatures = {
     stationPoint: {
       id: stationKey,
@@ -285,21 +207,22 @@ export async function GET(req: NextRequest) {
   };
 
   return NextResponse.json({
-    status: 'LIVE_TELEMETRY_GATHERED',
+    status: weather.status === 'ONLINE' ? 'LIVE_TELEMETRY_GATHERED' : 'SOURCE_DEGRADED',
     timestamp: new Date().toISOString(),
     securityClassification: 'RESTRICTED // FOR OFFICIAL USE ONLY // GOVT OF UTTARAKHAND',
     station: stn,
     liveTelemetry: {
-      temperatureC: liveTemp,
-      rainfall1hMm: liveRain1h,
-      rainfall24hMm: liveRain24h,
-      soilMoisturePct: liveSoilMoist,
-      freezingLevelM: liveFreezingLevel,
+      temperatureC: weather.temp_c,
+      rainfall1hMm: weather.rain1h_mm,
+      rainfall24hMm: weather.rain24h_mm,
+      soilMoisturePct: weather.soilMoistPct,
+      freezingLevelM: weather.freezingLevelM,
       surfacePressureHpa: surfacePressure,
       windSpeedKmh: windSpeed,
-      riverDischargeM3s: liveDischarge,
+      riverDischargeM3s: glofas.currentDischargeCumecs,
       dischargeDate,
       nearestEarthquake: nearestQuake,
+      seismicStatus: seismic.status,
     },
     hydraulicsEngine: {
       waveVelocityMs: waveVelocity,

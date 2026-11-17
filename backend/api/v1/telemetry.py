@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from fastapi import APIRouter, HTTPException, Depends, Request
 
 from backend.middleware.rate_limiter import rate_limit_dependency
+from backend.regions.uttarakhand.config import REGION_CONFIG
 from backend.services.cache import telemetry_cache
 from backend.services.alert_dispatch import alert_dispatch_service, AlertPayload
 from backend.services.auth import require_role
@@ -189,12 +190,21 @@ async def override_validation(
 
     if payload.action == "APPROVE_BROADCAST":
         rec.status = "APPROVED"
+        stn_meta = REGION_CONFIG["key_stations"].get(rec.station_id)
+        if not stn_meta:
+            stn_id_upper = (rec.station_id or "").upper()
+            stn_meta = next(
+                (s for s in REGION_CONFIG["key_stations"].values() if s["district"].upper() in stn_id_upper),
+                None,
+            )
+        lat = stn_meta["lat"] if stn_meta else REGION_CONFIG["center_lat"]
+        lon = stn_meta["lon"] if stn_meta else REGION_CONFIG["center_lon"]
         # Dispatch emergency broadcast
         alert_payload = AlertPayload(
             risk_level=rec.risk_level,
             region=f"Operator Approved: {rec.station_id}",
-            latitude=26.02,
-            longitude=89.98,
+            latitude=lat,
+            longitude=lon,
             reason=f"Operator Verified: {rec.reason}",
             prediction_horizon_minutes=45,
         )

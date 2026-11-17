@@ -233,3 +233,52 @@ class DataProvider(ABC):
             status=status,
             credentials_configured=not self.requires_api_key or status != ProviderStatus.API_KEY_REQUIRED,
         )
+
+
+class LoopSafeAsyncClient:
+    """Lazy per-event-loop pooled httpx.AsyncClient safe across multiple asyncio loops."""
+
+    def __init__(self, timeout: float = 20.0, max_connections: int = 20, max_keepalive: int = 10):
+        import httpx
+
+        self._httpx = httpx
+        self._timeout = timeout
+        self._limits = httpx.Limits(
+            max_connections=max_connections,
+            max_keepalive_connections=max_keepalive,
+        )
+        self._clients: dict[int, tuple[Any, Any]] = {}
+
+    def get(self):
+        import asyncio
+
+        try:
+            loop = asyncio.get_running_loop()
+            loop_id = id(loop)
+        except RuntimeError:
+            loop = None
+            loop_id = 0
+
+        entry = self._clients.get(loop_id)
+        if entry is not None:
+            stored_loop, client = entry
+            if stored_loop is loop and not client.is_closed:
+                return client
+
+        client = self._httpx.AsyncClient(timeout=self._timeout, limits=self._limits)
+        self._clients[loop_id] = (loop, client)
+        return client
+
+    async def close_all(self) -> None:
+        import asyncio
+
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+
+        for loop_id in list(self._clients.keys()):
+            stored_loop, client = self._clients.pop(loop_id)
+            if not client.is_closed and stored_loop is running:
+                await client.aclose()
+

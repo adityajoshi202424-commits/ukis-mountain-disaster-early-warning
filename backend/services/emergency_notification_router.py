@@ -173,10 +173,8 @@ class EmergencyNotificationRouter:
                 target_community=payload.target_community,
                 status_message="No valid recipient phone configured; dispatch failed closed.",
                 execution_time_ms=execution_ms,
-                carrier_acknowledgment_id=None,
+                dispatched_at=datetime.now(timezone.utc),
                 system_terminal_logs=terminal_logs,
-                retry_attempts=0,
-                network_route_status="FAIL_CLOSED",
             )
 
         status = "TELECOM_CARRIER_TRANSMITTED"

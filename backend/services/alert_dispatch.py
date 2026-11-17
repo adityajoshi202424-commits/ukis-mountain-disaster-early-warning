@@ -14,6 +14,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Dict, List, Optional, Any
 from pydantic import BaseModel, Field
 from backend.services.cap_serializer import serialize_cap_alert
+from backend.services.persistence import persistence_store
 
 
 class AlertPayload(BaseModel):
@@ -61,7 +62,18 @@ class AlertDispatchService:
     def __init__(self):
         self.active_alerts: Dict[str, AlertRecord] = {}
         self.cooldown_tracker: Dict[str, datetime] = {}
-        # Active alerts are created only from current provider-backed dispatches.
+        self._hydrate_from_store()
+
+    def _hydrate_from_store(self) -> None:
+        try:
+            records = persistence_store.load_kv_namespace("active_alerts")
+            for alert_id, payload in records.items():
+                rec = AlertRecord(**payload)
+                self.active_alerts[alert_id] = rec
+                if rec.status == "ACTIVE":
+                    self.cooldown_tracker[f"{rec.region}_{rec.risk_level}"] = rec.created_at
+        except Exception:
+            pass
 
     def dispatch_alert(self, payload: AlertPayload) -> AlertRecord:
         """
@@ -109,6 +121,14 @@ class AlertDispatchService:
         )
 
         self.active_alerts[alert_record.alert_id] = alert_record
+        try:
+            persistence_store.upsert_kv(
+                "active_alerts",
+                alert_record.alert_id,
+                alert_record.model_dump(mode="json"),
+            )
+        except Exception:
+            pass
         return alert_record
 
     def generate_cap_xml(self, alert_id: str) -> str:
@@ -135,6 +155,10 @@ class AlertDispatchService:
         if alert:
             alert.status = "ACKNOWLEDGED"
             alert.acknowledged_by = operator_username
+            try:
+                persistence_store.upsert_kv("active_alerts", alert.alert_id, alert.model_dump(mode="json"))
+            except Exception:
+                pass
             return alert
         return None
 

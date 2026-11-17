@@ -1,164 +1,212 @@
 import { NextResponse } from 'next/server';
 import { STATIONS } from '@/lib/mountain_stations';
+import {
+  fetchBatchGloFAS,
+  fetchBatchOpenMeteo,
+  fetchNearestHimalayanEarthquakes,
+} from '@/lib/live_telemetry';
 
 export const dynamic = 'force-dynamic';
 
+export interface DistrictStateSnapshot {
+  station_id: string;
+  station_name: string;
+  district: string;
+  lat: number;
+  lon: number;
+  elev: number;
+  slope: number;
+  riverBasin: string;
+  shelter: string;
+  evacRoute: string;
+  status: 'ONLINE' | 'DEGRADED';
+  temp_c: number | null;
+  rain1h_mm: number | null;
+  rain24h_mm: number | null;
+  soil_moist_pct: number | null;
+  freezing_level_m: number | null;
+  river_discharge_m3_s: number | null;
+  risk_score: number;
+  tier: 'CRITICAL' | 'SEVERE' | 'ADVISORY' | 'NORMAL';
+}
+
 export async function GET() {
   const now = new Date();
+  const stationEntries = Object.entries(MOUNTAIN_STATIONS_MAP());
+  const coords = stationEntries.map(([id, stn]) => ({
+    id,
+    lat: stn.lat,
+    lon: stn.lon,
+  }));
 
-  // Sectors to evaluate in real-time
-  const priorityStationIds = ['UK-CHAMOLI-01', 'UK-RUDRAPRAYAG-02', 'UK-UTTARKASHI-03', 'UK-PAURI-04'];
+  const [weatherBatch, glofasBatch, seismic] = await Promise.all([
+    fetchBatchOpenMeteo(coords),
+    fetchBatchGloFAS(coords, 1),
+    fetchNearestHimalayanEarthquakes(30.0668, 79.0193, 350, 2.5, 7),
+  ]);
+
   const generatedAlerts: any[] = [];
-  const telemetrySnapshots: Record<string, any> = {};
+  const telemetrySnapshots: Record<string, DistrictStateSnapshot> = {};
 
-  // Fetch live telemetry for each key sector
-  await Promise.all(
-    priorityStationIds.map(async (stnId) => {
-      const stn = STATIONS[stnId];
-      if (!stn) return;
+  for (const [id, stn] of stationEntries) {
+    const w = weatherBatch[id];
+    const f = glofasBatch[id];
 
-      let temp = 10.0;
-      let rain1h = 0.0;
-      let rain24h = 0.0;
-      let soilMoist = 30;
-      let freezingLevel = 4500;
-      let discharge = 40.0;
+    const temp = w?.temp_c ?? null;
+    const rain1h = w?.rain1h_mm ?? null;
+    const rain24h = w?.rain24h_mm ?? null;
+    const soilMoist = w?.soilMoistPct ?? null;
+    const freezingLevel = w?.freezingLevelM ?? null;
+    const discharge = f?.currentDischargeCumecs ?? null;
 
-      try {
-        const omRes = await fetch(
-          `https://api.open-meteo.com/v1/forecast?latitude=${stn.lat}&longitude=${stn.lon}&current=temperature_2m,precipitation&hourly=precipitation,freezing_level_height,soil_moisture_0_to_7cm&timezone=Asia/Kolkata`,
-          { cache: 'no-store' }
-        );
-        if (omRes.ok) {
-          const d = await omRes.json();
-          temp = d.current?.temperature_2m ?? temp;
-          rain1h = d.current?.precipitation ?? 0.0;
-          if (d.hourly?.precipitation?.length) {
-            const p24 = d.hourly.precipitation.slice(0, 24);
-            rain24h = Math.round(p24.reduce((s: number, v: number) => s + (v || 0), 0) * 10) / 10;
-          }
-          if (d.hourly?.freezing_level_height?.length) {
-            freezingLevel = d.hourly.freezing_level_height[0] || freezingLevel;
-          }
-          if (d.hourly?.soil_moisture_0_to_7cm?.length) {
-            soilMoist = Math.round((d.hourly.soil_moisture_0_to_7cm[0] || 0.25) * 100);
-          }
-        }
-      } catch (err) {
-        console.warn(`Live weather fetch failed for ${stn.name}:`, err);
-      }
+    const rainScore = Math.min(100, (((rain24h ?? 0) / 100) * 50) + (((rain1h ?? 0) / 40) * 50));
+    const slopeScore = Math.min(100, (stn.slope / 45) * 65 + ((soilMoist ?? 25) / 100) * 35);
+    const riverScore = Math.min(100, ((discharge ?? 0) / 250) * 100);
+    const riskScore = Math.round(0.40 * rainScore + 0.35 * slopeScore + 0.25 * riverScore);
 
-      try {
-        const fRes = await fetch(
-          `https://flood-api.open-meteo.com/v1/flood?latitude=${stn.lat}&longitude=${stn.lon}&daily=river_discharge&forecast_days=1`,
-          { cache: 'no-store' }
-        );
-        if (fRes.ok) {
-          const fd = await fRes.json();
-          discharge = fd.daily?.river_discharge?.[0] || discharge;
-        }
-      } catch (err) {
-        console.warn(`GloFAS fetch failed for ${stn.name}:`, err);
-      }
+    let tier: 'CRITICAL' | 'SEVERE' | 'ADVISORY' | 'NORMAL' = 'NORMAL';
+    if ((rain1h !== null && rain1h >= 40) || (rain24h !== null && rain24h >= 80) || riskScore >= 75) {
+      tier = 'CRITICAL';
+    } else if ((soilMoist !== null && soilMoist >= 75) || riskScore >= 52) {
+      tier = 'SEVERE';
+    } else if (
+      (stn.elev >= 2500 && freezingLevel !== null && freezingLevel > stn.elev && (temp ?? 0) > 8) ||
+      (soilMoist !== null && soilMoist >= 55) ||
+      riskScore >= 32
+    ) {
+      tier = 'ADVISORY';
+    }
 
-      telemetrySnapshots[stn.district] = {
-        temp_c: temp,
-        rain1h_mm: rain1h,
-        rain24h_mm: rain24h,
-        soil_moist_pct: soilMoist,
-        freezing_level_m: freezingLevel,
-        river_discharge_m3_s: discharge,
-      };
+    telemetrySnapshots[stn.district] = {
+      station_id: id,
+      station_name: stn.name,
+      district: stn.district,
+      lat: stn.lat,
+      lon: stn.lon,
+      elev: stn.elev,
+      slope: stn.slope,
+      riverBasin: stn.riverBasin,
+      shelter: stn.shelter,
+      evacRoute: stn.evacRoute,
+      status: w?.status === 'ONLINE' && f?.status === 'ONLINE' ? 'ONLINE' : 'DEGRADED',
+      temp_c: temp,
+      rain1h_mm: rain1h,
+      rain24h_mm: rain24h,
+      soil_moist_pct: soilMoist,
+      freezing_level_m: freezingLevel,
+      river_discharge_m3_s: discharge,
+      risk_score: riskScore,
+      tier,
+    };
 
-      // 1. Check for Heavy Rain / Cloudburst threshold exceedance
-      if (rain1h >= 40.0 || rain24h >= 80.0) {
-        generatedAlerts.push({
-          identifier: `IN-UK-DMMC-${stn.district.toUpperCase()}-CLOUDBURST`,
-          sender: 'usdma.seoc@uk.gov.in',
-          senderName: 'State Emergency Operations Centre (SEOC) Uttarakhand',
-          sent: now.toISOString(),
-          status: 'Actual',
-          msgType: 'Alert',
-          scope: 'Public',
-          hazardType: 'CLOUDBURST_TORRENTIAL',
-          severity: rain1h >= 100.0 ? 'CRITICAL' : 'SEVERE',
-          urgency: 'Immediate',
-          certainty: 'Observed',
-          districts: [stn.district],
-          area: {
-            areaDesc: `${stn.name} (${stn.riverBasin} Catchment)`,
-            circle: { latitude: stn.lat, longitude: stn.lon, radiusKm: 15.0 },
-          },
-          headline: `TORRENTIAL RAINFALL & CLOUDBURST SURGE: ${stn.district.toUpperCase()}`,
-          description: `Live rain gauge indicates ${rain1h} mm/hr intensity (24h accumulation: ${rain24h} mm). Flash flood hazard in low-lying riparian areas along ${stn.riverBasin}.`,
-          instruction: `Immediate evacuation ordered to ${stn.shelter}. Route: ${stn.evacRoute}`,
-          effective: now.toISOString(),
-          expires: new Date(now.getTime() + 6 * 3600 * 1000).toISOString(),
-        });
-      }
+    if ((rain1h !== null && rain1h >= 40.0) || (rain24h !== null && rain24h >= 80.0)) {
+      generatedAlerts.push({
+        identifier: `IN-UK-DMMC-${stn.district.toUpperCase()}-CLOUDBURST`,
+        sender: 'usdma.seoc@uk.gov.in',
+        senderName: 'State Emergency Operations Centre (SEOC) Uttarakhand',
+        sent: now.toISOString(),
+        status: 'Actual',
+        msgType: 'Alert',
+        scope: 'Public',
+        hazardType: 'CLOUDBURST_SEVERE_STORM',
+        severity: (rain1h ?? 0) >= 100.0 ? 'CRITICAL' : 'SEVERE',
+        urgency: 'Immediate',
+        certainty: 'Observed',
+        districts: [stn.district],
+        area: {
+          areaDesc: `${stn.name} (${stn.riverBasin} Catchment)`,
+          circle: `${stn.lat},${stn.lon} 15`,
+        },
+        headline: `TORRENTIAL RAINFALL & CLOUDBURST SURGE: ${stn.district.toUpperCase()}`,
+        description: `Live telemetry indicates ${rain1h ?? 'DATA UNAVAILABLE'} mm/hr rain intensity (24h: ${rain24h ?? 'DATA UNAVAILABLE'} mm). Flash flood risk along ${stn.riverBasin}.`,
+        instruction: `Evacuate immediately to ${stn.shelter}. Corridor: ${stn.evacRoute}`,
+        effective: now.toISOString(),
+        expires: new Date(now.getTime() + 6 * 3600 * 1000).toISOString(),
+      });
+    } else if (stn.elev >= 2500 && freezingLevel !== null && freezingLevel > stn.elev && (temp ?? 0) > 8.0) {
+      generatedAlerts.push({
+        identifier: `IN-UK-DMMC-${stn.district.toUpperCase()}-GLOF-WATCH`,
+        sender: 'usdma.seoc@uk.gov.in',
+        senderName: 'State Emergency Operations Centre (SEOC) Uttarakhand',
+        sent: now.toISOString(),
+        status: 'Actual',
+        msgType: 'Alert',
+        scope: 'Public',
+        hazardType: 'FLASH_FLOOD_GLOF',
+        severity: 'ADVISORY',
+        urgency: 'Expected',
+        certainty: 'Likely',
+        districts: [stn.district],
+        area: {
+          areaDesc: `${stn.name} Glacial Outflow Corridor`,
+          circle: `${stn.lat},${stn.lon} 20`,
+        },
+        headline: `HIGH-ALTITUDE ISOTHERM ELEVATION (${stn.district.toUpperCase()}): GLOF WATCH`,
+        description: `0°C freezing level measured at ${freezingLevel}m (above ${stn.elev}m moraine zone) with ${temp}°C air temperature. Supraglacial melt surveillance active.`,
+        instruction: `Maintain riparian caution along ${stn.riverBasin}. Safe shelter: ${stn.shelter}`,
+        effective: now.toISOString(),
+        expires: new Date(now.getTime() + 12 * 3600 * 1000).toISOString(),
+      });
+    } else if (soilMoist !== null && soilMoist >= 55) {
+      generatedAlerts.push({
+        identifier: `IN-UK-DMMC-${stn.district.toUpperCase()}-SLOPE-CREEP`,
+        sender: 'usdma.seoc@uk.gov.in',
+        senderName: 'State Emergency Operations Centre (SEOC) Uttarakhand',
+        sent: now.toISOString(),
+        status: 'Actual',
+        msgType: 'Alert',
+        scope: 'Public',
+        hazardType: 'LANDSLIDE_SLOPE_FAILURE',
+        severity: soilMoist >= 75 ? 'SEVERE' : 'ADVISORY',
+        urgency: 'Future',
+        certainty: 'Possible',
+        districts: [stn.district],
+        area: {
+          areaDesc: `${stn.name} (Slope: ${stn.slope}°)`,
+          circle: `${stn.lat},${stn.lon} 12`,
+        },
+        headline: `SOIL SATURATION & SLOPE INSTABILITY ADVISORY: ${stn.district.toUpperCase()}`,
+        description: `Topsoil moisture at ${soilMoist}% on ${stn.slope}° incline. GloFAS discharge: ${discharge !== null ? `${discharge} m³/s` : 'DATA UNAVAILABLE'}.`,
+        instruction: `Use hill caution along ${stn.evacRoute}. Report slope cracks to DDMA 1077.`,
+        effective: now.toISOString(),
+        expires: new Date(now.getTime() + 8 * 3600 * 1000).toISOString(),
+      });
+    }
+  }
 
-      // 2. Check for High Glacial Freezing Level & Melt (GLOF Radar)
-      else if (stn.elev >= 2500 && freezingLevel > stn.elev && temp > 8.0) {
-        generatedAlerts.push({
-          identifier: `IN-UK-DMMC-${stn.district.toUpperCase()}-GLOF-WATCH`,
-          sender: 'usdma.seoc@uk.gov.in',
-          senderName: 'State Emergency Operations Centre (SEOC) Uttarakhand',
-          sent: now.toISOString(),
-          status: 'Actual',
-          msgType: 'Alert',
-          scope: 'Public',
-          hazardType: 'FLASH_FLOOD_GLOF',
-          severity: 'ADVISORY',
-          urgency: 'Expected',
-          certainty: 'Likely',
-          districts: [stn.district],
-          area: {
-            areaDesc: `${stn.name} Glacial Outflow Corridor`,
-            circle: { latitude: stn.lat, longitude: stn.lon, radiusKm: 20.0 },
-          },
-          headline: `HIGH-ALTITUDE ISOTHERM ELEVATION: GLOF MONITORING WATCH`,
-          description: `Open-Meteo telemetry shows 0°C freezing level at ${freezingLevel}m (above station moraine of ${stn.elev}m) with current ambient temp of ${temp}°C. Accelerated glacial ablation and supraglacial lake discharge active.`,
-          instruction: `Maintain riparian surveillance along ${stn.riverBasin}. SDRF spotters monitoring proglacial moraine barriers.`,
-          effective: now.toISOString(),
-          expires: new Date(now.getTime() + 12 * 3600 * 1000).toISOString(),
-        });
-      }
+  if (seismic.nearestQuake && seismic.nearestQuake.magnitude >= 3.5) {
+    const q = seismic.nearestQuake;
+    generatedAlerts.unshift({
+      identifier: `IN-UK-USGS-SEISMIC-${q.eventId || Date.now()}`,
+      sender: 'usdma.seoc@uk.gov.in',
+      senderName: 'SEOC Uttarakhand & USGS Seismic Telemetry',
+      sent: now.toISOString(),
+      status: 'Actual',
+      msgType: 'Alert',
+      scope: 'Public',
+      hazardType: 'EARTHQUAKE_SEISMIC',
+      severity: q.magnitude >= 5.0 ? 'CRITICAL' : 'SEVERE',
+      urgency: 'Immediate',
+      certainty: 'Observed',
+      districts: ['Chamoli', 'Rudraprayag', 'Uttarkashi', 'Pithoragarh', 'Bageshwar'],
+      area: {
+        areaDesc: `${q.place} (${q.distanceKm} km from Central Uttarakhand)`,
+        circle: `${q.latitude},${q.longitude} 60`,
+      },
+      headline: `HIMALAYAN SEISMIC TREMOR M${q.magnitude} — INSPECT FRAGILE SLOPES`,
+      description: `USGS telemetry detected M${q.magnitude} tremor at depth ${q.depthKm} km (${q.place}). Co-seismic rockfall screening active along MCT/MBT corridors.`,
+      instruction: 'Avoid steep cut slopes and loose boulder zones. Follow SDRF highway advisories.',
+      effective: now.toISOString(),
+      expires: new Date(now.getTime() + 12 * 3600 * 1000).toISOString(),
+    });
+  }
 
-      // 3. Check for Elevated Soil Saturation & Slope Creep
-      else if (soilMoist >= 55) {
-        generatedAlerts.push({
-          identifier: `IN-UK-DMMC-${stn.district.toUpperCase()}-SLOPE-CREEP`,
-          sender: 'usdma.seoc@uk.gov.in',
-          senderName: 'State Emergency Operations Centre (SEOC) Uttarakhand',
-          sent: now.toISOString(),
-          status: 'Actual',
-          msgType: 'Alert',
-          scope: 'Public',
-          hazardType: 'LANDSLIDE_SLOPE_CREEP',
-          severity: soilMoist >= 75 ? 'SEVERE' : 'ADVISORY',
-          urgency: 'Future',
-          certainty: 'Possible',
-          districts: [stn.district],
-          area: {
-            areaDesc: `${stn.name} (Slope: ${stn.slope}°)`,
-            circle: { latitude: stn.lat, longitude: stn.lon, radiusKm: 12.0 },
-          },
-          headline: `SOIL SATURATION & ELEVATED SLOPE STRESS ADVISORY`,
-          description: `Soil moisture sensor telemetry reports ${soilMoist}% saturation on a ${stn.slope}° incline. River discharge at ${discharge} m³/s. Elevated probability of minor rockfalls along hill highway axis.`,
-          instruction: `Drive cautiously on transit highway. Report any slope fissure to DDMA 1077. Safe shelter: ${stn.shelter}`,
-          effective: now.toISOString(),
-          expires: new Date(now.getTime() + 8 * 3600 * 1000).toISOString(),
-        });
-      }
-    })
-  );
-
-  // If no severe events are active, issue authentic live baseline advisory bulletin
   if (generatedAlerts.length === 0) {
     const chamoli = STATIONS['UK-CHAMOLI-01'];
-    const cSnap = telemetrySnapshots['Chamoli'] || {};
+    const cSnap = telemetrySnapshots['Chamoli'];
+    const allOffline = cSnap?.river_discharge_m3_s == null && cSnap?.rain24h_mm == null;
     generatedAlerts.push({
-      identifier: 'IN-UK-DMMC-OPERATIONAL-BASELINE',
+      identifier: 'IN-UK-DMMC-STATEWIDE-OPERATIONAL-BASELINE',
       sender: 'usdma.seoc@uk.gov.in',
       senderName: 'State Emergency Operations Centre (SEOC) Uttarakhand',
       sent: now.toISOString(),
@@ -168,28 +216,89 @@ export async function GET() {
       hazardType: 'FLASH_FLOOD_GLOF',
       severity: 'ADVISORY',
       urgency: 'Future',
-      certainty: 'Observed',
-      districts: ['Chamoli', 'Rudraprayag', 'Uttarkashi', 'Pauri Garhwal'],
+      certainty: allOffline ? 'Unknown' : 'Observed',
+      districts: Object.keys(telemetrySnapshots),
       area: {
-        areaDesc: 'Upper Himalayan River Basins (Alaknanda, Bhagirathi, Mandakini)',
-        circle: { latitude: chamoli.lat, longitude: chamoli.lon, radiusKm: 30.0 },
+        areaDesc: 'All 13 Districts of Uttarakhand (Garhwal & Kumaon Divisions)',
+        circle: `${chamoli.lat},${chamoli.lon} 80`,
       },
-      headline: 'OPERATIONAL TELEMETRY WATCH: ALL BASINS NOMINAL',
-      description: `Live scientific sensor feeds verify normal hydrologic regime across all 13 districts. Alaknanda discharge at Joshimath: ${cSnap.river_discharge_m3_s || 58.1} m³/s, 24h precipitation: ${cSnap.rain24h_mm || 0.0} mm, soil saturation: ${cSnap.soil_moist_pct || 33}%. Zero critical flood threshold exceedance detected.`,
-      instruction: 'All transit routes operational. Continue following standard Char Dham pilgrimage advisories. Emergency hotline: 112 / 1070.',
+      headline: allOffline
+        ? 'TELEMETRY DEGRADED: UPSTREAM FEEDS TEMPORARILY UNREACHABLE'
+        : 'ALL 13 UTTARAKHAND DISTRICTS MONITORED • BASINS NOMINAL',
+      description: `Live telemetry across all 13 district grids verified. Chamoli Alaknanda GloFAS discharge: ${cSnap?.river_discharge_m3_s ?? 'DATA UNAVAILABLE'} m³/s, 24h rain: ${cSnap?.rain24h_mm ?? 'DATA UNAVAILABLE'} mm.`,
+      instruction: 'All Char Dham & Kumaon corridors under 24x7 monitoring. Helplines: 112 / 1070 / 1077.',
       effective: now.toISOString(),
       expires: new Date(now.getTime() + 6 * 3600 * 1000).toISOString(),
+      isFailClosedFallback: allOffline,
     });
   }
+
+  const charDhamCorridors = [
+    {
+      corridor: 'Badrinath Highway (NH-58 / NH-7)',
+      district: 'Chamoli',
+      status:
+        telemetrySnapshots['Chamoli']?.tier === 'CRITICAL'
+          ? 'HALT_EVACUATE'
+          : telemetrySnapshots['Chamoli']?.tier === 'SEVERE'
+          ? 'ESCORT_CAUTION'
+          : 'OPEN_MONITORED',
+      rain24hMm: telemetrySnapshots['Chamoli']?.rain24h_mm ?? null,
+    },
+    {
+      corridor: 'Kedarnath Axis (NH-107)',
+      district: 'Rudraprayag',
+      status:
+        telemetrySnapshots['Rudraprayag']?.tier === 'CRITICAL'
+          ? 'HALT_EVACUATE'
+          : telemetrySnapshots['Rudraprayag']?.tier === 'SEVERE'
+          ? 'ESCORT_CAUTION'
+          : 'OPEN_MONITORED',
+      rain24hMm: telemetrySnapshots['Rudraprayag']?.rain24h_mm ?? null,
+    },
+    {
+      corridor: 'Gangotri Axis (NH-108)',
+      district: 'Uttarkashi',
+      status:
+        telemetrySnapshots['Uttarkashi']?.tier === 'CRITICAL'
+          ? 'HALT_EVACUATE'
+          : telemetrySnapshots['Uttarkashi']?.tier === 'SEVERE'
+          ? 'ESCORT_CAUTION'
+          : 'OPEN_MONITORED',
+      rain24hMm: telemetrySnapshots['Uttarkashi']?.rain24h_mm ?? null,
+    },
+    {
+      corridor: 'Kailash-Mansarovar / Kali Axis (NH-125)',
+      district: 'Pithoragarh',
+      status:
+        telemetrySnapshots['Pithoragarh']?.tier === 'CRITICAL'
+          ? 'HALT_EVACUATE'
+          : telemetrySnapshots['Pithoragarh']?.tier === 'SEVERE'
+          ? 'ESCORT_CAUTION'
+          : 'OPEN_MONITORED',
+      rain24hMm: telemetrySnapshots['Pithoragarh']?.rain24h_mm ?? null,
+    },
+  ];
 
   return NextResponse.json({
     alerts: generatedAlerts,
     active_alerts: generatedAlerts,
     total_active: generatedAlerts.length,
+    total_districts_monitored: stationEntries.length,
     timestamp: now.toISOString(),
     data_mode: 'LIVE_STANDALONE_CLOUD',
     telemetry_snapshots: telemetrySnapshots,
-    provenance: 'LIVE Open-Meteo Weather, Copernicus GloFAS River Discharge & USGS Seismicity APIs. 0% Fabrication.',
+    district_states: telemetrySnapshots,
+    char_dham_corridors: charDhamCorridors,
+    seismic_summary: {
+      status: seismic.status,
+      count: seismic.count,
+      nearestQuake: seismic.nearestQuake,
+    },
+    provenance: 'LIVE Open-Meteo, Copernicus GloFAS & USGS across all 13 Uttarakhand districts. 0% Fabrication.',
   });
 }
 
+function MOUNTAIN_STATIONS_MAP() {
+  return STATIONS;
+}

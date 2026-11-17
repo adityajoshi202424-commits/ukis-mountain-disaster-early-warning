@@ -400,7 +400,12 @@ class Alert(Base):
     dedup_key = Column(String(256), nullable=True, index=True)
 
     # Link to prediction
-    prediction_id = Column(String(64), nullable=True)
+    prediction_id = Column(String(64), nullable=True, index=True)
+
+    __table_args__ = (
+        Index("ix_alerts_status_dedup_exp", "status", "dedup_key", "expires_at"),
+        Index("ix_alerts_region_status", "region", "status"),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -411,7 +416,7 @@ class Alert(Base):
 class FloodEvent(Base):
     """
     Real historical flood event.
-    Only populated from verified sources (Copernicus EMS, ASDMA, CWC).
+    Only populated from verified sources (Copernicus EMS, USDMA, CWC).
     NEVER fabricated.
     """
 
@@ -544,6 +549,118 @@ class HistoricalEventDB(Base):
     replay_start_time = Column(DateTime(timezone=True), nullable=False)
     replay_end_time = Column(DateTime(timezone=True), nullable=False)
     observed_impact_time = Column(DateTime(timezone=True), nullable=False)
+    center_lat = Column(Float, nullable=True)
+    center_lon = Column(Float, nullable=True)
+    default_zoom = Column(Integer, default=11)
+    description = Column(Text, nullable=True)
+
+
+class CitizenCheckInDB(Base):
+    """DPDP-compliant safety check-in records using hashed phone blind indexes."""
+
+    __tablename__ = "citizen_checkins"
+
+    checkin_id = Column(String(64), primary_key=True)
+    phone_hash = Column(String(64), nullable=False, index=True)
+    status = Column(String(32), nullable=False, default="SAFE")
+    district = Column(String(128), nullable=False, index=True)
+    latitude = Column(Float, nullable=True)
+    longitude = Column(Float, nullable=True)
+    message = Column(Text, nullable=True)
+    linked_contact_hashes = Column(JSONB, nullable=False, default=list)
+    created_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        index=True,
+    )
+
+
+class CitizenHazardReportDB(Base):
+    """Crowdsourced hazard reports entering unverified moderation queue."""
+
+    __tablename__ = "citizen_hazard_reports"
+
+    report_id = Column(String(64), primary_key=True)
+    reporter_phone_hash = Column(String(64), nullable=False, index=True)
+    district = Column(String(128), nullable=False, index=True)
+    hazard_type = Column(String(64), nullable=False)
+    category = Column(String(64), nullable=False)
+    description = Column(Text, nullable=False)
+    photo_url = Column(Text, nullable=True)
+    latitude = Column(Float, nullable=False)
+    longitude = Column(Float, nullable=False)
+    geom = Column(Geometry("POINT", srid=4326), nullable=True)
+    status = Column(String(32), nullable=False, default="UNVERIFIED", index=True)
+    is_unverified = Column(Boolean, nullable=False, default=True)
+    verification_notes = Column(Text, nullable=True)
+    verified_by = Column(String(128), nullable=True)
+    submitted_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        index=True,
+    )
+
+
+class DpdpSubscriberDB(Base):
+    """DPDP Act 2023 encrypted emergency subscriber registry."""
+
+    __tablename__ = "dpdp_subscribers"
+
+    subscriber_id = Column(String(64), primary_key=True)
+    encrypted_phone = Column(Text, nullable=False, default="")
+    phone_hash = Column(String(64), nullable=False, index=True)
+    device_token = Column(String(256), nullable=True)
+    locale = Column(String(16), nullable=False, default="hi-IN")
+    district = Column(String(128), nullable=False, default="Chamoli", index=True)
+    latitude = Column(Float, nullable=True)
+    longitude = Column(Float, nullable=True)
+    purpose = Column(String(64), nullable=False, default="EMERGENCY_DISASTER_NOTIFICATION_ONLY")
+    registered_at_epoch = Column(Float, nullable=False)
+    retention_expiry_epoch = Column(Float, nullable=False, index=True)
+
+
+class SosDispatchDB(Base):
+    """Persisted emergency SOS distress dispatches."""
+
+    __tablename__ = "sos_dispatches"
+
+    dispatch_id = Column(String(64), primary_key=True)
+    phone_hash = Column(String(64), nullable=False, index=True)
+    district = Column(String(128), nullable=False, index=True)
+    latitude = Column(Float, nullable=False)
+    longitude = Column(Float, nullable=False)
+    nearest_shelter_id = Column(String(64), nullable=True)
+    nearest_shelter_name = Column(String(255), nullable=True)
+    status = Column(String(32), nullable=False, default="DISPATCHED")
+    created_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        index=True,
+    )
+
+
+class AuditTrailChainDB(Base):
+    """Hash-chained append-only audit ledger."""
+
+    __tablename__ = "audit_trail_chain"
+
+    log_id = Column(String(64), primary_key=True)
+    timestamp = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        index=True,
+    )
+    user_id = Column(String(128), nullable=False, index=True)
+    role = Column(String(32), nullable=False)
+    action = Column(String(128), nullable=False, index=True)
+    details = Column(Text, nullable=False)
+    state_profile = Column(JSONB, nullable=False, default=dict)
+    previous_hash = Column(String(128), nullable=False)
+    current_hash = Column(String(128), nullable=False, unique=True)
 
 
 class TelemetryFeatureDB(Base):

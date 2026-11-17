@@ -20,6 +20,7 @@ All calculations run dynamically on real telemetry fetched from verified public 
 
 from __future__ import annotations
 
+import asyncio
 import math
 from datetime import datetime, timezone
 from enum import Enum
@@ -34,6 +35,9 @@ from backend.data.providers.hydrology.glofas import glofas_provider
 from backend.data.providers.seismic.usgs import usgs_seismic_provider
 
 router = APIRouter(prefix="/mountain", tags=["UKIS P-011 Mountain Disaster Intelligence"])
+
+# Pooled OpenMeteo client shared across requests to avoid per-request socket churn.
+_shared_weather_provider = OpenMeteoProvider()
 
 # ---------------------------------------------------------------------------
 # Enums & Standards
@@ -166,15 +170,19 @@ async def get_composite_mountain_hazard(
 
     lat, lon = stn["lat"], stn["lon"]
 
-    # 1. Fetch live weather & mountain telemetry
-    weather_provider = OpenMeteoProvider()
-    try:
-        telemetry = await weather_provider.fetch_mountain_telemetry(lat, lon)
-    finally:
-        await weather_provider.close()
-
-    # 2. Fetch live real DEM elevation
-    real_elev = await elevation_provider.get_elevation(lat, lon)
+    # 1-3. Fetch weather, DEM elevation, and USGS seismic feeds concurrently
+    telemetry, real_elev, seismic_data = await asyncio.gather(
+        _shared_weather_provider.fetch_mountain_telemetry(lat, lon),
+        elevation_provider.get_elevation(lat, lon),
+        usgs_seismic_provider.get_recent_earthquakes(
+            min_magnitude=2.0,
+            days_back=15,
+            lat_min=lat - 1.0,
+            lat_max=lat + 1.0,
+            lon_min=lon - 1.0,
+            lon_max=lon + 1.0,
+        ),
+    )
     station_elev = real_elev if real_elev is not None else stn["elevation_m"]
 
     # Extract real observations
@@ -185,13 +193,6 @@ async def get_composite_mountain_hazard(
     freezing_lvl_m = telemetry.get("freezing_level_m") or 4200.0
     soil_moist = telemetry.get("soil_moisture_m3_m3") or 0.28
     soil_moist_pct = min(100.0, max(0.0, soil_moist * 200.0))  # Convert volumetric fraction to approx % saturation
-
-    # 3. Fetch real USGS seismicity near station
-    seismic_data = await usgs_seismic_provider.get_recent_earthquakes(
-        min_magnitude=2.0, days_back=15,
-        lat_min=lat - 1.0, lat_max=lat + 1.0,
-        lon_min=lon - 1.0, lon_max=lon + 1.0,
-    )
     max_local_mag = seismic_data.get("max_magnitude", 0.0)
 
     # 4. Multi-Hazard Composite Mathematical Scoring
@@ -199,9 +200,13 @@ async def get_composite_mountain_hazard(
     crit_48h = stn["critical_48h_rainfall_mm"]
     score_rain = min(100.0, (rain_48h / crit_48h) * 50.0 + (rain_1h / stn["danger_rainfall_mm_hr"]) * 50.0)
 
-    # Factor B: Slope & Topographic Stress (Joshimath / Moraine slope)
-    # Calibrate slope stress based on elevation gradient
-    approx_slope_deg = 38.5 if "CHAMOLI" in station_id else (42.0 if "RUDRAPRAYAG" in station_id or "UTTARKASHI" in station_id else 32.0)
+    # Factor B: Slope & Topographic Stress (from Uttarakhand station slope registry)
+    approx_slope_deg = float(
+        stn.get(
+            "slope_angle_deg",
+            38.5 if "CHAMOLI" in station_id else (42.0 if "RUDRAPRAYAG" in station_id or "UTTARKASHI" in station_id else 32.0),
+        )
+    )
     score_slope = min(100.0, (approx_slope_deg / 45.0) * 80.0 + (soil_moist_pct / 100.0) * 20.0)
 
     # Factor C: Glacial Ablation / Freezing Level Stress
@@ -374,64 +379,62 @@ async def get_composite_mountain_hazard(
 async def get_glacier_and_glof_monitoring():
     """
     UKIS P-011 Capability 1: Monitor glaciers and analyse snow-cover change.
-    Evaluates real freezing level isotherm, snow ablation rate, and GLOF breach wave propagation.
+    Evaluates real freezing level isotherm, snow ablation rate, and GLOF breach wave propagation concurrently.
     """
-    results: List[Dict[str, Any]] = []
-    weather_provider = OpenMeteoProvider()
+    glaciers = REGION_CONFIG["glacial_systems"]
 
-    try:
-        for g in REGION_CONFIG["glacial_systems"]:
-            lat, lon = g["lat"], g["lon"]
-            # Fetch real weather at glacier location
-            telemetry = await weather_provider.fetch_mountain_telemetry(lat, lon)
-            real_elev = await elevation_provider.get_elevation(lat, lon)
-            elev = real_elev if real_elev is not None else g["lake_elevation_m"]
+    async def _eval_glacier(g: Dict[str, Any]) -> Dict[str, Any]:
+        lat, lon = g["lat"], g["lon"]
+        telemetry, real_elev = await asyncio.gather(
+            _shared_weather_provider.fetch_mountain_telemetry(lat, lon),
+            elevation_provider.get_elevation(lat, lon),
+        )
+        elev = real_elev if real_elev is not None else g["lake_elevation_m"]
 
-            temp_c = telemetry.get("current_temperature_c") or 4.5
-            freezing_lvl_m = telemetry.get("freezing_level_m") or 4300.0
-            snow_depth = telemetry.get("snow_depth_m") or 0.45
+        temp_c = telemetry.get("current_temperature_c") if telemetry.get("current_temperature_c") is not None else 4.5
+        freezing_lvl_m = telemetry.get("freezing_level_m") or 4300.0
+        snow_depth = telemetry.get("snow_depth_m") if telemetry.get("snow_depth_m") is not None else 0.45
 
-            # Degree-day melting ablation calculation: M = DDF * (T - T_base)
-            ddf = 5.5  # mm / (°C * day) for Himalayan debris-covered ice
-            ablation_rate = max(0.0, ddf * max(0.0, temp_c))
+        # Degree-day melting ablation calculation: M = DDF * (T - T_base)
+        ddf = 5.5  # mm / (°C * day) for Himalayan debris-covered ice
+        ablation_rate = max(0.0, ddf * max(0.0, temp_c))
 
-            # Froehlich empirical peak discharge formula for GLOF: Qp = 0.607 * V^0.295 * H^1.24
-            lake_vol_m3 = g["estimated_area_sq_m"] * 18.0  # Approx mean depth 18m
-            dam_h = 24.0  # Mean moraine breach depth
-            peak_discharge_cumecs = round(0.607 * (lake_vol_m3 ** 0.295) * (dam_h ** 1.24), 1)
+        # Froehlich empirical peak discharge formula for GLOF: Qp = 0.607 * V^0.295 * H^1.24
+        lake_vol_m3 = g["estimated_area_sq_m"] * 18.0
+        dam_h = 24.0
+        peak_discharge_cumecs = round(0.607 * (lake_vol_m3 ** 0.295) * (dam_h ** 1.24), 1)
 
-            # Isotherm status
-            if freezing_lvl_m >= elev + 300.0:
-                isotherm_status = "RAPID_SUPRA_GLACIAL_MELT"
-                g_alert = MountainAlertLevel.ORANGE if temp_c > 8.0 else MountainAlertLevel.YELLOW
-            elif freezing_lvl_m >= elev:
-                isotherm_status = "ACTIVE_ABLATION"
-                g_alert = MountainAlertLevel.YELLOW
-            else:
-                isotherm_status = "SUB_ZERO_STABLE"
-                g_alert = MountainAlertLevel.GREEN
+        if freezing_lvl_m >= elev + 300.0:
+            isotherm_status = "RAPID_SUPRA_GLACIAL_MELT"
+            g_alert = MountainAlertLevel.ORANGE if temp_c > 8.0 else MountainAlertLevel.YELLOW
+        elif freezing_lvl_m >= elev:
+            isotherm_status = "ACTIVE_ABLATION"
+            g_alert = MountainAlertLevel.YELLOW
+        else:
+            isotherm_status = "SUB_ZERO_STABLE"
+            g_alert = MountainAlertLevel.GREEN
 
-            results.append({
-                "glacier_name": g["name"],
-                "district": g["district"],
-                "latitude": lat,
-                "longitude": lon,
-                "lake_elevation_m": elev,
-                "freezing_level_m": freezing_lvl_m,
-                "temperature_c": temp_c,
-                "snow_depth_m": snow_depth,
-                "isotherm_status": isotherm_status,
-                "daily_ablation_rate_mm_day": round(ablation_rate, 2),
-                "dam_type": g["dam_type"],
-                "estimated_peak_breach_discharge_cumecs": peak_discharge_cumecs,
-                "downstream_impact_settlement": g["downstream_impact_settlement"],
-                "travel_time_to_settlement_mins": g["travel_time_to_first_settlement_mins"],
-                "historical_events": g["historical_events"],
-                "alert_level": g_alert.value,
-                "alert_color": ALERT_COLOR_MAP[g_alert],
-            })
-    finally:
-        await weather_provider.close()
+        return {
+            "glacier_name": g["name"],
+            "district": g["district"],
+            "latitude": lat,
+            "longitude": lon,
+            "lake_elevation_m": elev,
+            "freezing_level_m": freezing_lvl_m,
+            "temperature_c": temp_c,
+            "snow_depth_m": snow_depth,
+            "isotherm_status": isotherm_status,
+            "daily_ablation_rate_mm_day": round(ablation_rate, 2),
+            "dam_type": g["dam_type"],
+            "estimated_peak_breach_discharge_cumecs": peak_discharge_cumecs,
+            "downstream_impact_settlement": g["downstream_impact_settlement"],
+            "travel_time_to_settlement_mins": g["travel_time_to_first_settlement_mins"],
+            "historical_events": g["historical_events"],
+            "alert_level": g_alert.value,
+            "alert_color": ALERT_COLOR_MAP[g_alert],
+        }
+
+    results = list(await asyncio.gather(*(_eval_glacier(g) for g in glaciers)))
 
     return {
         "status": "SUCCESS",
@@ -451,68 +454,65 @@ async def get_fragile_slopes_and_landslides():
     """
     UKIS P-011 Capability 2 & 3: Assess flash-flood and landslide risk &
     Monitor fragile mountain slopes for meaningful change.
-    Calculates infinite slope Factor of Safety (Fs) and evaluates active subsidence.
+    Calculates infinite slope Factor of Safety (Fs) and evaluates active subsidence concurrently.
     """
+    slopes = REGION_CONFIG["fragile_slopes"]
+    telemetries = await asyncio.gather(
+        *(_shared_weather_provider.fetch_mountain_telemetry(s["lat"], s["lon"]) for s in slopes)
+    )
+
     results: List[Dict[str, Any]] = []
-    weather_provider = OpenMeteoProvider()
+    for s, telemetry in zip(slopes, telemetries):
+        lat, lon = s["lat"], s["lon"]
+        rain_48h = telemetry.get("rainfall_48h_mm") or 0.0
+        soil_moist = telemetry.get("soil_moisture_m3_m3") or 0.25
+        soil_moist_pct = min(100.0, soil_moist * 200.0)
 
-    try:
-        for s in REGION_CONFIG["fragile_slopes"]:
-            lat, lon = s["lat"], s["lon"]
-            telemetry = await weather_provider.fetch_mountain_telemetry(lat, lon)
+        # Infinite Slope Stability Model:
+        # Fs = (c' + (gamma * z * cos^2(beta) - u) * tan(phi)) / (gamma * z * sin(beta) * cos(beta))
+        beta_rad = math.radians(s["slope_angle_deg"])
+        phi_rad = math.radians(33.0)
+        cohesion = 12.0
+        gamma = 21.0
+        z = 3.5
 
-            rain_48h = telemetry.get("rainfall_48h_mm") or 0.0
-            soil_moist = telemetry.get("soil_moisture_m3_m3") or 0.25
-            soil_moist_pct = min(100.0, soil_moist * 200.0)
+        ru = min(0.65, (rain_48h / 150.0) * 0.45 + (soil_moist_pct / 100.0) * 0.20)
+        u = ru * gamma * z
 
-            # Infinite Slope Stability Model:
-            # Fs = (c' + (gamma * z * cos^2(beta) - u) * tan(phi)) / (gamma * z * sin(beta) * cos(beta))
-            beta_rad = math.radians(s["slope_angle_deg"])
-            phi_rad = math.radians(33.0)  # Effective friction angle for fractured Himalayan schist
-            cohesion = 12.0  # kPa
-            gamma = 21.0     # kN/m^3
-            z = 3.5          # Depth of potential shear slip surface in meters
+        numerator = cohesion + (gamma * z * (math.cos(beta_rad) ** 2) - u) * math.tan(phi_rad)
+        denominator = gamma * z * math.sin(beta_rad) * math.cos(beta_rad)
+        fs = max(0.65, numerator / max(0.1, denominator))
 
-            # Pore-water pressure ratio ru based on rain and saturation
-            ru = min(0.65, (rain_48h / 150.0) * 0.45 + (soil_moist_pct / 100.0) * 0.20)
-            u = ru * gamma * z
+        if fs < 1.05:
+            stability = "FAILURE_IMMINENT"
+            s_alert = MountainAlertLevel.RED
+        elif fs < 1.30:
+            stability = "MARGINAL_SUSCEPTIBILITY"
+            s_alert = MountainAlertLevel.ORANGE
+        elif fs < 1.60:
+            stability = "WATCH_STABLE"
+            s_alert = MountainAlertLevel.YELLOW
+        else:
+            stability = "STABLE"
+            s_alert = MountainAlertLevel.GREEN
 
-            numerator = cohesion + (gamma * z * (math.cos(beta_rad) ** 2) - u) * math.tan(phi_rad)
-            denominator = gamma * z * math.sin(beta_rad) * math.cos(beta_rad)
-            fs = max(0.65, numerator / max(0.1, denominator))
-
-            if fs < 1.05:
-                stability = "FAILURE_IMMINENT"
-                s_alert = MountainAlertLevel.RED
-            elif fs < 1.30:
-                stability = "MARGINAL_SUSCEPTIBILITY"
-                s_alert = MountainAlertLevel.ORANGE
-            elif fs < 1.60:
-                stability = "WATCH_STABLE"
-                s_alert = MountainAlertLevel.YELLOW
-            else:
-                stability = "STABLE"
-                s_alert = MountainAlertLevel.GREEN
-
-            results.append({
-                "name": s["name"],
-                "district": s["district"],
-                "latitude": lat,
-                "longitude": lon,
-                "slope_angle_deg": s["slope_angle_deg"],
-                "geology": s["geology"],
-                "subsidence_rate_mm_year": s["subsidence_rate_mm_year"],
-                "factor_of_safety_fs": round(fs, 2),
-                "stability_status": stability,
-                "rainfall_48h_mm": rain_48h,
-                "soil_moisture_pct": round(soil_moist_pct, 1),
-                "trigger_factors": s["trigger_factors"],
-                "vulnerable_population": s["vulnerable_population"],
-                "alert_level": s_alert.value,
-                "alert_color": ALERT_COLOR_MAP[s_alert],
-            })
-    finally:
-        await weather_provider.close()
+        results.append({
+            "name": s["name"],
+            "district": s["district"],
+            "latitude": lat,
+            "longitude": lon,
+            "slope_angle_deg": s["slope_angle_deg"],
+            "geology": s["geology"],
+            "subsidence_rate_mm_year": s["subsidence_rate_mm_year"],
+            "factor_of_safety_fs": round(fs, 2),
+            "stability_status": stability,
+            "rainfall_48h_mm": rain_48h,
+            "soil_moisture_pct": round(soil_moist_pct, 1),
+            "trigger_factors": s["trigger_factors"],
+            "vulnerable_population": s["vulnerable_population"],
+            "alert_level": s_alert.value,
+            "alert_color": ALERT_COLOR_MAP[s_alert],
+        })
 
     return {
         "status": "SUCCESS",
@@ -539,15 +539,11 @@ async def get_cloudburst_and_flash_flood(
     stn = matching[0] if matching else REGION_CONFIG["key_stations"]["UK-CHAMOLI-01"]
     lat, lon = stn["lat"], stn["lon"]
 
-    # 1. Fetch real weather & peak intensity
-    weather_provider = OpenMeteoProvider()
-    try:
-        telemetry = await weather_provider.fetch_mountain_telemetry(lat, lon)
-    finally:
-        await weather_provider.close()
-
-    # 2. Fetch real GloFAS river discharge
-    glofas_data = await glofas_provider.get_discharge(lat, lon, forecast_days=7)
+    # 1-2. Fetch live weather and GloFAS discharge concurrently
+    telemetry, glofas_data = await asyncio.gather(
+        _shared_weather_provider.fetch_mountain_telemetry(lat, lon),
+        glofas_provider.get_discharge(lat, lon, forecast_days=7),
+    )
 
     rain_1h = telemetry.get("current_rainfall_mm_hr") or 0.0
     peak_intensity = telemetry.get("peak_rain_intensity_mm_hr") or 0.0
@@ -952,5 +948,101 @@ async def generate_offline_relay_packet(req: OfflineRelayPacketRequest):
         "cryptographic_signature": f"ED25519-USDMA-SIG-{payload_hash.upper()}",
         "broadcast_medium": "Bluetooth 5.0 Low Energy (BLE) / Wi-Fi Direct Rebroadcast",
         "timestamp": now_ts,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Endpoint 15: Field-Monitoring Prioritization Matrix (UKIS Differentiation)
+# ---------------------------------------------------------------------------
+
+@router.get("/prioritization")
+async def get_field_monitoring_prioritization():
+    """
+    UKIS P-011 Differentiation View: Field-Monitoring & Sensor Deployment Prioritization Matrix.
+    Combines live Open-Meteo rainfall/saturation stress, fragile slope angles, CWC telemetry
+    availability gaps, and Char Dham corridor exposure across all 13 Uttarakhand stations.
+    """
+    from backend.services.cache import telemetry_cache
+
+    stations = list(REGION_CONFIG["key_stations"].values())
+    telemetries = await asyncio.gather(
+        *(_shared_weather_provider.fetch_mountain_telemetry(s["lat"], s["lon"]) for s in stations),
+        return_exceptions=True,
+    )
+
+    slope_by_district: Dict[str, int] = {}
+    for fs in REGION_CONFIG.get("fragile_slopes", []):
+        dist = fs["district"]
+        slope_by_district[dist] = slope_by_district.get(dist, 0) + int(fs.get("vulnerable_population", 0))
+
+    prioritized: List[Dict[str, Any]] = []
+    for stn, tel in zip(stations, telemetries):
+        t_dict = tel if isinstance(tel, dict) else {"status": "OFFLINE"}
+        rain_48h = float(t_dict.get("rainfall_48h_mm") or 0.0)
+        rain_1h = float(t_dict.get("current_rainfall_mm_hr") or 0.0)
+        soil_moist = float(t_dict.get("soil_moisture_m3_m3") or 0.25)
+        slope_deg = float(stn.get("slope_angle_deg", 30.0))
+
+        # 1. Dynamic Physical Hazard Score (0-100)
+        rain_ratio = min(1.0, rain_48h / max(1.0, stn["critical_48h_rainfall_mm"]))
+        burst_ratio = min(1.0, rain_1h / max(1.0, stn["danger_rainfall_mm_hr"]))
+        hazard_score = min(
+            100.0,
+            round(rain_ratio * 35.0 + burst_ratio * 25.0 + min(1.0, slope_deg / 45.0) * 25.0 + min(1.0, soil_moist * 2.0) * 15.0, 1),
+        )
+
+        # 2. Physical Sensor / Observational Blind-Spot Score (0-100)
+        has_live_cwc = telemetry_cache.get_latest_telemetry(stn["id"]) is not None
+        weather_online = t_dict.get("status") == "ONLINE"
+        obs_gap = (0.0 if has_live_cwc else 55.0) + (15.0 if not weather_online else 0.0) + (20.0 if stn["elevation_m"] >= 2000.0 else 5.0)
+        obs_gap = min(100.0, round(obs_gap, 1))
+
+        # 3. Exposed Population & Char Dham Corridor Sensitivity (0-100)
+        vuln_pop = slope_by_district.get(stn["district"], 2500)
+        corridor_weight = 25.0 if any(h in stn["char_dham_route"] for h in ("NH-58", "NH-107", "NH-108", "NH-125")) else 10.0
+        exposure_score = min(100.0, round(corridor_weight + min(75.0, vuln_pop / 300.0), 1))
+
+        priority_score = round(0.45 * hazard_score + 0.30 * obs_gap + 0.25 * exposure_score, 1)
+        if priority_score >= 65.0:
+            tier = "P1_IMMEDIATE_FIELD_DEPLOY"
+        elif priority_score >= 48.0:
+            tier = "P2_HIGH_SURVEILLANCE"
+        else:
+            tier = "P3_BASELINE_MONITORING"
+
+        if not has_live_cwc and stn["elevation_m"] >= 2000.0:
+            recommendation = f"Deploy portable AWLR gauge + InSAR corner reflector along {stn['char_dham_route']}"
+        elif rain_ratio >= 0.5:
+            recommendation = f"Pre-position SDRF quick-response unit; inspect drainage & debris chutes on {stn['river_basin']}"
+        else:
+            recommendation = f"Maintain 15-min satellite polling and calibrate district CWC gauge on {stn['river_basin']}"
+
+        prioritized.append({
+            "station_id": stn["id"],
+            "station_name": stn["name"],
+            "district": stn["district"],
+            "river_basin": stn["river_basin"],
+            "char_dham_route": stn["char_dham_route"],
+            "elevation_m": stn["elevation_m"],
+            "slope_angle_deg": slope_deg,
+            "priority_score": priority_score,
+            "priority_tier": tier,
+            "hazard_pressure_score": hazard_score,
+            "observational_gap_score": obs_gap,
+            "corridor_exposure_score": exposure_score,
+            "physical_gauge_online": has_live_cwc,
+            "weather_feed_status": t_dict.get("status", "OFFLINE"),
+            "recommended_field_action": recommendation,
+        })
+
+    prioritized.sort(key=lambda x: x["priority_score"], reverse=True)
+
+    return {
+        "status": "SUCCESS",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "total_zones": len(prioritized),
+        "p1_count": sum(1 for p in prioritized if p["priority_tier"] == "P1_IMMEDIATE_FIELD_DEPLOY"),
+        "methodology": "Weighted Priority = 0.45 * Hazard Pressure + 0.30 * Observational Gap + 0.25 * Char Dham Exposure",
+        "zones": prioritized,
     }
 

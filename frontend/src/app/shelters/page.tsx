@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { TopNav } from '@/components/nav/TopNav';
 import { CitizenDrawer } from '@/components/nav/CitizenDrawer';
@@ -10,9 +10,10 @@ import { ShelterCapacityBar } from '@/components/bars/ShelterCapacityBar';
 import { MarkSafeModal } from '@/components/citizen/MarkSafeModal';
 import { ReportHazardModal } from '@/components/citizen/ReportHazardModal';
 import { FamilyCheckInModal } from '@/components/citizen/FamilyCheckInModal';
-import { DmmcLocale } from '@/lib/dmmc_localization';
-import { Building2, MapPin, PhoneCall, ShieldCheck, Filter } from 'lucide-react';
-import { UttarakhandDistrict } from '@/types/shared_cap';
+import type { DistrictMapState } from '@/components/gis/BhuvanGisMap';
+import { useLanguage } from '@/context/LanguageContext';
+import { Building2, MapPin, PhoneCall, Filter } from 'lucide-react';
+import { UTTARAKHAND_DISTRICTS, UttarakhandDistrict } from '@/types/shared_cap';
 
 // Dynamic import for Leaflet GIS map with SSR disabled
 const BhuvanGisMap = dynamic(() => import('@/components/gis/BhuvanGisMap'), {
@@ -160,17 +161,74 @@ const SHELTERS_DATA = [
 
 export default function SheltersPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [locale, setLocale] = useState<DmmcLocale>('en-IN');
+  const { locale, setLocale } = useLanguage();
   const [isMarkSafeOpen, setIsMarkSafeOpen] = useState(false);
   const [isReportHazardOpen, setIsReportHazardOpen] = useState(false);
   const [isFamilyLookupOpen, setIsFamilyLookupOpen] = useState(false);
   const [lowBandwidth, setLowBandwidth] = useState(false);
   const [selectedDistrict, setSelectedDistrict] = useState<string>('ALL');
+  const [liveOverrides, setLiveOverrides] = useState<Record<string, { occupancy: number; capacity: number; is_live: boolean }>>({});
+  const [districtStates, setDistrictStates] = useState<Record<string, DistrictMapState>>({});
 
-  const filteredShelters = SHELTERS_DATA.filter((s) => {
-    if (selectedDistrict === 'ALL') return true;
-    return s.district === selectedDistrict;
-  });
+  useEffect(() => {
+    fetch('/api/v1/shelters/occupancy', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data?.shelters) return;
+        const map: Record<string, { occupancy: number; capacity: number; is_live: boolean }> = {};
+        for (const s of data.shelters) {
+          map[String(s.district).toLowerCase()] = {
+            occupancy: Number(s.current_occupancy ?? 0),
+            capacity: Number(s.capacity ?? 0),
+            is_live: Boolean(s.is_live),
+          };
+          if (s.shelter_id) {
+            map[s.shelter_id] = {
+              occupancy: Number(s.current_occupancy ?? 0),
+              capacity: Number(s.capacity ?? 0),
+              is_live: Boolean(s.is_live),
+            };
+          }
+        }
+        setLiveOverrides(map);
+      })
+      .catch(() => { });
+
+    fetch('/api/v1/alerts/feed', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.district_states) setDistrictStates(data.district_states);
+      })
+      .catch(() => { });
+  }, []);
+
+  const mergedShelters = useMemo(() => {
+    return SHELTERS_DATA.map((s) => {
+      const live = liveOverrides[s.id] || liveOverrides[s.district.toLowerCase()];
+      if (!live) return { ...s, isLiveFeed: false };
+      return {
+        ...s,
+        occupancy: live.occupancy,
+        capacity: live.capacity || s.capacity,
+        isLiveFeed: live.is_live,
+      };
+    });
+  }, [liveOverrides]);
+
+  const filteredShelters = useMemo(() => {
+    if (selectedDistrict === 'ALL') return mergedShelters;
+    return mergedShelters.filter((s) => s.district === selectedDistrict);
+  }, [mergedShelters, selectedDistrict]);
+
+  const totalCapacity = useMemo(
+    () => filteredShelters.reduce((sum, s) => sum + s.capacity, 0),
+    [filteredShelters]
+  );
+  const totalOccupancy = useMemo(
+    () => filteredShelters.reduce((sum, s) => sum + s.occupancy, 0),
+    [filteredShelters]
+  );
+  const occupancyPct = totalCapacity > 0 ? ((totalOccupancy / totalCapacity) * 100).toFixed(1) : '0.0';
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 font-sans">
@@ -183,20 +241,28 @@ export default function SheltersPage() {
             <div className="flex items-center gap-2">
               <Building2 className="w-5 h-5 text-blue-900" />
               <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
-                Live Evacuation Shelters &amp; High-Ground Havens
+                {locale === 'hi-IN'
+                  ? 'उत्तराखंड सुरक्षित आश्रय केंद्र एवं ऊंचे स्थान (सभी 13 जिले)'
+                  : locale === 'gbm-IN'
+                  ? 'उत्तराखंड सुरक्षित डांडा अर आश्रय केंद्र (सब्बै 13 जिला)'
+                  : locale === 'kfy-IN'
+                  ? 'उत्तराखंड सुरक्षित ठौर अर आश्रय केंद्र (सब्बै 13 जिला)'
+                  : 'Live Evacuation Shelters & High-Ground Havens (All 13 Districts)'}
               </h1>
             </div>
             <p className="text-xs sm:text-sm text-slate-600">
-              Verified safe ground elevation sites above active river surge and flash-flood hazard zones.
+              {locale === 'hi-IN'
+                ? 'नदी बाढ़ और भूस्खलन क्षेत्र से सुरक्षित ऊंचे राहत शिविर और हेल्पलाइन।'
+                : 'Verified safe ground elevation sites above active river surge and flash-flood hazard zones.'}
             </p>
           </div>
 
           <div className="flex items-center gap-3 text-xs font-mono font-bold">
             <span className="px-3 py-1.5 bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-md">
-              TOTAL CAPACITY: 3,500 BEDS
+              TOTAL CAPACITY: {totalCapacity.toLocaleString()} BEDS
             </span>
             <span className="px-3 py-1.5 bg-blue-50 border border-blue-200 text-blue-900 rounded-md">
-              OCCUPANCY: 1,180 (33.7%)
+              OCCUPANCY: {totalOccupancy.toLocaleString()} ({occupancyPct}%)
             </span>
           </div>
         </div>
@@ -206,11 +272,15 @@ export default function SheltersPage() {
           <div className="bg-white border border-slate-200 rounded-lg p-4 shadow-xs space-y-2">
             <h2 className="text-xs font-bold uppercase text-slate-500 tracking-wider flex items-center gap-1.5">
               <MapPin className="w-4 h-4 text-blue-700" />
-              <span>ISRO Bhuvan High-Ground Shelter Mapping</span>
+              <span>ISRO Bhuvan 13-District Shelter &amp; Evacuation Route Mapping</span>
             </h2>
-            <div className="h-[360px] rounded overflow-hidden border border-slate-200">
-              <BhuvanGisMap />
-            </div>
+            <BhuvanGisMap
+              currentLocale={locale}
+              stationStates={districtStates}
+              selectedDistrict={selectedDistrict}
+              onSelectDistrict={setSelectedDistrict}
+              heightClass="h-[420px]"
+            />
           </div>
         )}
 
@@ -225,11 +295,12 @@ export default function SheltersPage() {
                 onChange={(e) => setSelectedDistrict(e.target.value)}
                 className="bg-slate-50 border border-slate-300 text-slate-900 text-xs font-bold rounded px-2.5 py-1.5 focus:ring-2 focus:ring-blue-600 focus:outline-none"
               >
-                <option value="ALL">All Districts</option>
-                <option value="Chamoli">Chamoli</option>
-                <option value="Rudraprayag">Rudraprayag</option>
-                <option value="Uttarkashi">Uttarkashi</option>
-                <option value="Pithoragarh">Pithoragarh</option>
+                <option value="ALL">All 13 Districts</option>
+                {UTTARAKHAND_DISTRICTS.map((dist) => (
+                  <option key={dist} value={dist}>
+                    {dist}
+                  </option>
+                ))}
               </select>
             </div>
 

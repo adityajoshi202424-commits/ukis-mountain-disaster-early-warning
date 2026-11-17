@@ -26,6 +26,7 @@ from backend.cap_schema import (
     AdminAuditRecord,
 )
 from backend.config.env_validator import UTTARAKHAND_BBOX
+from backend.services.persistence import persistence_store
 
 logger = structlog.get_logger("dmmc_citizen_safety")
 
@@ -38,12 +39,106 @@ def hash_phone(phone: str) -> str:
 
 class CitizenSafetyService:
     def __init__(self):
-        # In-memory stores (in prod backed by PostgreSQL / TimescaleDB)
+        # Write-through in-memory cache backed by SQLite WAL persistence_store
         self._checkins: Dict[str, List[CitizenCheckInRecord]] = {}  # phone_hash -> records
         self._hazard_reports: Dict[str, CrowdsourcedHazardReport] = {}  # report_id -> report
         self._audit_logs: List[AdminAuditRecord] = []
         self._shelters: Dict[str, ShelterOccupancyItem] = {}
         self._init_baseline_shelters()
+        self._hydrate_from_store()
+
+    def _hydrate_from_store(self) -> None:
+        """Load persisted check-ins, reports, shelters, and audit trail on startup."""
+        try:
+            shelter_rows = persistence_store.execute("SELECT * FROM shelters")
+            if shelter_rows:
+                for row in shelter_rows:
+                    self._shelters[row["shelter_id"]] = ShelterOccupancyItem(
+                        shelter_id=row["shelter_id"],
+                        name=row["name"],
+                        district=row["district"],
+                        elevation_m=float(row["elevation_m"]),
+                        capacity=int(row["capacity"]),
+                        current_occupancy=int(row["current_occupancy"]),
+                        is_live=bool(row["is_live"]),
+                        last_updated=row["last_updated"],
+                        helpline=row["helpline"],
+                        address=row["address"] or "",
+                    )
+            else:
+                for s in self._shelters.values():
+                    self._persist_shelter(s)
+
+            for row in persistence_store.execute("SELECT * FROM citizen_checkins"):
+                rec = CitizenCheckInRecord(
+                    checkin_id=row["checkin_id"],
+                    phone_hash=row["phone_hash"],
+                    status=CitizenSafetyStatus(row["status"]),
+                    district=row["district"],
+                    lat=row["lat"],
+                    lon=row["lon"],
+                    message=row["message"] or "",
+                    timestamp=row["timestamp"],
+                    linked_contacts=__import__("json").loads(row["linked_contacts_json"]),
+                )
+                self._checkins.setdefault(rec.phone_hash, []).append(rec)
+
+            for row in persistence_store.execute("SELECT * FROM citizen_hazard_reports"):
+                rpt = CrowdsourcedHazardReport(
+                    report_id=row["report_id"],
+                    reporter_phone_hash=row["reporter_phone_hash"],
+                    district=row["district"],
+                    hazardType=HimalayanHazardType(row["hazard_type"]),
+                    category=HazardReportCategory(row["category"]),
+                    description=row["description"],
+                    photo_url=row["photo_url"],
+                    lat=float(row["lat"]),
+                    lon=float(row["lon"]),
+                    submitted_at=row["submitted_at"],
+                    status=HazardReportStatus(row["status"]),
+                    verification_notes=row["verification_notes"],
+                    verified_by=row["verified_by"],
+                    is_unverified=bool(row["is_unverified"]),
+                )
+                self._hazard_reports[rpt.report_id] = rpt
+
+            for row in persistence_store.execute("SELECT * FROM admin_audit_logs ORDER BY seq ASC"):
+                self._audit_logs.append(
+                    AdminAuditRecord(
+                        audit_id=row["audit_id"],
+                        action_type=row["action_type"],
+                        admin_user=row["admin_user"],
+                        target_id=row["target_id"],
+                        details=__import__("json").loads(row["details_json"]),
+                        timestamp=row["timestamp"],
+                    )
+                )
+        except Exception as exc:
+            logger.warning("Failed to hydrate citizen safety store", error=str(exc))
+
+    def _persist_shelter(self, s: ShelterOccupancyItem) -> None:
+        persistence_store.execute(
+            """
+            INSERT INTO shelters (shelter_id, name, district, elevation_m, capacity, current_occupancy, is_live, last_updated, helpline, address)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(shelter_id) DO UPDATE SET
+                current_occupancy = excluded.current_occupancy,
+                is_live = excluded.is_live,
+                last_updated = excluded.last_updated
+            """,
+            (
+                s.shelter_id,
+                s.name,
+                s.district,
+                s.elevation_m,
+                s.capacity,
+                s.current_occupancy,
+                1 if s.is_live else 0,
+                s.last_updated,
+                s.helpline,
+                s.address,
+            ),
+        )
 
     def _init_baseline_shelters(self):
         """
@@ -148,6 +243,26 @@ class CitizenSafetyService:
             linked_contacts=contact_hashes,
         )
         self._checkins.setdefault(p_hash, []).append(record)
+        try:
+            persistence_store.execute(
+                """
+                INSERT INTO citizen_checkins (checkin_id, phone_hash, status, district, lat, lon, message, timestamp, linked_contacts_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record.checkin_id,
+                    record.phone_hash,
+                    record.status.value,
+                    record.district,
+                    record.lat,
+                    record.lon,
+                    record.message,
+                    record.timestamp,
+                    __import__("json").dumps(record.linked_contacts),
+                ),
+            )
+        except Exception as exc:
+            logger.warning("Failed to persist check-in", error=str(exc))
         logger.info("Citizen marked safety status", district=district, status=status.value)
         return record
 
@@ -174,6 +289,10 @@ class CitizenSafetyService:
     def delete_checkin_history(self, phone: str) -> bool:
         """DPDP Act Right to Erasure: Permanently removes all safety check-in history."""
         p_hash = hash_phone(phone)
+        try:
+            persistence_store.execute("DELETE FROM citizen_checkins WHERE phone_hash = ?", (p_hash,))
+        except Exception as exc:
+            logger.warning("Failed to delete persisted check-ins", error=str(exc))
         if p_hash in self._checkins:
             del self._checkins[p_hash]
             logger.info("Erased citizen checkin history per DPDP request", phone_hash=p_hash[:8])
@@ -220,6 +339,31 @@ class CitizenSafetyService:
             is_unverified=True,
         )
         self._hazard_reports[report_id] = report
+        try:
+            persistence_store.execute(
+                """
+                INSERT INTO citizen_hazard_reports (report_id, reporter_phone_hash, district, hazard_type, category, description, photo_url, lat, lon, submitted_at, status, verification_notes, verified_by, is_unverified)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    report.report_id,
+                    report.reporter_phone_hash,
+                    report.district,
+                    report.hazardType.value,
+                    report.category.value,
+                    report.description,
+                    report.photo_url,
+                    report.lat,
+                    report.lon,
+                    report.submitted_at,
+                    report.status.value,
+                    report.verification_notes,
+                    report.verified_by,
+                    1 if report.is_unverified else 0,
+                ),
+            )
+        except Exception as exc:
+            logger.warning("Failed to persist hazard report", error=str(exc))
         logger.info("Crowdsourced hazard report received", report_id=report_id, district=district, hazard=hazard_type)
         return report
 
@@ -266,6 +410,23 @@ class CitizenSafetyService:
 
         report.verification_notes = notes
         report.verified_by = admin_user
+        try:
+            persistence_store.execute(
+                """
+                UPDATE citizen_hazard_reports
+                SET status = ?, verification_notes = ?, verified_by = ?, is_unverified = ?
+                WHERE report_id = ?
+                """,
+                (
+                    report.status.value,
+                    report.verification_notes,
+                    report.verified_by,
+                    1 if report.is_unverified else 0,
+                    report.report_id,
+                ),
+            )
+        except Exception as exc:
+            logger.warning("Failed to update hazard report moderation", error=str(exc))
 
         # Record audit trail
         self.record_admin_action(
@@ -305,6 +466,10 @@ class CitizenSafetyService:
         shelter.current_occupancy = current_occupancy
         shelter.is_live = is_live
         shelter.last_updated = datetime.now(timezone.utc).isoformat()
+        try:
+            self._persist_shelter(shelter)
+        except Exception as exc:
+            logger.warning("Failed to persist shelter occupancy", error=str(exc))
 
         self.record_admin_action(
             action_type="SHELTER_OCCUPANCY_UPDATE",
@@ -337,6 +502,23 @@ class CitizenSafetyService:
             timestamp=datetime.now(timezone.utc).isoformat(),
         )
         self._audit_logs.append(record)
+        try:
+            persistence_store.execute(
+                """
+                INSERT INTO admin_audit_logs (audit_id, action_type, admin_user, target_id, details_json, timestamp)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record.audit_id,
+                    record.action_type,
+                    record.admin_user,
+                    record.target_id,
+                    __import__("json").dumps(record.details),
+                    record.timestamp,
+                ),
+            )
+        except Exception as exc:
+            logger.warning("Failed to persist admin audit record", error=str(exc))
         return record
 
     def get_audit_trail(

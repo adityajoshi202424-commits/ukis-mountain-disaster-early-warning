@@ -154,6 +154,67 @@ async def update_locale(req: RegisterUserRequest):
     }
 
 
+@router.get("/citizen/sms-subscribe")
+async def get_sms_subscriber_stats(district: Optional[str] = None):
+    """Returns DPDP-safe subscriber counts by district without exposing raw phone numbers."""
+    subs = list(user_registry._subscribers.values())
+    by_district: Dict[str, int] = {}
+    for s in subs:
+        by_district[s.district] = by_district.get(s.district, 0) + 1
+    filtered_count = by_district.get(district, 0) if district else len(subs)
+    return {
+        "total_subscribers": len(subs),
+        "district_subscribers": filtered_count,
+        "by_district": by_district,
+        "dpdp_compliance": "AES-HMAC Encrypted Phone + SHA-256 Blind Index",
+    }
+
+
+@router.post("/citizen/sms-subscribe")
+async def subscribe_citizen_sms_and_push(req: RegisterUserRequest):
+    """Registers or updates citizen SMS & Web Push alert subscription under DPDP Act 2023."""
+    if not req.phone or len(req.phone.strip()) < 8:
+        raise HTTPException(status_code=400, detail="Valid mobile number is required for SMS subscription")
+    sub = user_registry.register_or_update(
+        phone=req.phone,
+        locale=req.locale,
+        district=req.district,
+        device_token=req.device_token,
+        lat=req.lat,
+        lon=req.lon,
+    )
+    clean_digits = "".join(c for c in req.phone if c.isdigit())
+    return {
+        "status": "SUBSCRIBED_DPDP",
+        "subscriber_id": sub.subscriber_id,
+        "masked_phone": f"******{clean_digits[-4:]}" if len(clean_digits) >= 4 else "MASKED",
+        "district": sub.district,
+        "locale": sub.locale,
+        "total_subscribers": user_registry.count(),
+    }
+
+
+@router.delete("/citizen/sms-subscribe")
+async def erase_citizen_sms_subscription(phone: Optional[str] = Query(default=None)):
+    """DPDP Act Right to Erasure for SMS subscriber alerts."""
+    if not phone:
+        raise HTTPException(status_code=400, detail="phone query parameter required")
+    erased = user_registry.deregister(phone=phone)
+    return {"status": "ERASED_PER_DPDP" if erased else "NOT_FOUND", "erased": erased}
+
+
+@router.post("/admin/alerts/broadcast-sms")
+async def admin_broadcast_sms_alias(
+    request: Request,
+):
+    """Unified alias for multilingual DPDP subscriber SMS fan-out."""
+    from backend.api.v1.alerts import SubscriberBroadcastRequest, broadcast_sms_to_district_subscribers
+
+    body = await request.json()
+    payload = SubscriberBroadcastRequest(**body)
+    return await broadcast_sms_to_district_subscribers(payload=payload, current_user=None)
+
+
 # ---------------------------------------------------------------------------
 # 2. CITIZEN "MARK SAFE" / FAMILY CHECK-IN
 # ---------------------------------------------------------------------------

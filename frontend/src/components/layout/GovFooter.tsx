@@ -2,9 +2,13 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { ShieldCheck, PhoneCall, ExternalLink } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
+import { useLanguage } from '@/context/LanguageContext';
 
 export function GovFooter() {
+  const { locale } = useLanguage();
+  const isHindi = locale === 'hi-IN' || locale === 'gbm-IN' || locale === 'kfy-IN';
+
   return (
     <footer className="bg-slate-100 border-t border-slate-300 text-slate-600 text-xs mt-auto">
       {/* 4px Official Indian Tricolor Ribbon */}
@@ -15,35 +19,37 @@ export function GovFooter() {
         <div className="space-y-2">
           <div className="flex items-center gap-2 text-slate-900 font-extrabold text-sm">
             <span>🇮🇳</span>
-            <span>DMMC &bull; Govt. of Uttarakhand</span>
+            <span>{isHindi ? 'DMMC • उत्तराखंड शासन' : 'DMMC • Govt. of Uttarakhand'}</span>
           </div>
           <p className="text-slate-600 leading-relaxed text-[11px]">
-            Disaster Mitigation and Management Centre (DMMC), Secretariat, Subhash Road, Dehradun, Uttarakhand 248001.
+            {isHindi
+              ? 'आपदा न्यूनीकरण एवं प्रबंधन केंद्र (DMMC), सचिवालय, सुभाष रोड, देहरादून, उत्तराखंड 248001।'
+              : 'Disaster Mitigation and Management Centre (DMMC), Secretariat, Subhash Road, Dehradun, Uttarakhand 248001.'}
           </p>
           <div className="text-[11px] text-emerald-800 font-bold flex items-center gap-1.5 pt-1">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
-            <span>NDMA &bull; USDMA Official Architecture</span>
+            <span>NDMA &bull; USDMA {isHindi ? 'आधिकारिक प्रणाली (सभी 13 जिले)' : 'Official Statewide System (13 Districts)'}</span>
           </div>
         </div>
 
         {/* Col 2: Citizen Navigation */}
         <div className="space-y-2 text-[11px]">
           <span className="text-slate-900 font-bold block uppercase tracking-wider text-xs">
-            Public Services
+            {isHindi ? 'नागरिक सेवाएँ' : 'Public Services'}
           </span>
           <div>
             <Link href="/" className="hover:text-blue-700 font-medium">
-              Active Alerts &amp; Warnings
+              {isHindi ? 'सक्रिय चेतावनियाँ एवं लाइव मानचित्र' : 'Active Alerts & Statewide Map'}
             </Link>
           </div>
           <div>
             <Link href="/shelters" className="hover:text-blue-700 font-medium">
-              Live Shelters &amp; High-Ground Map
+              {isHindi ? 'लाइव आश्रय केंद्र एवं सुरक्षित मार्ग' : 'Live Shelters & High-Ground Map'}
             </Link>
           </div>
           <div>
             <Link href="/guidebook" className="hover:text-blue-700 font-medium">
-              Emergency Survival Guidebook
+              {isHindi ? 'आपातकालीन सुरक्षा मार्गदर्शिका' : 'Emergency Survival Guidebook'}
             </Link>
           </div>
           <div>

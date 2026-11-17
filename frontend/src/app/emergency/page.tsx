@@ -200,7 +200,11 @@ export default function DmmcDisasterPortal() {
       const savedToken = localStorage.getItem('dmmc_device_token');
       if (savedToken) setDeviceToken(savedToken);
       else {
-        const generatedToken = 'dmmc_tok_' + Math.random().toString(36).substring(2, 11);
+        const randId =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID().slice(0, 12)
+            : `${Date.now().toString(36)}_${performance.now().toString(36).replace('.', '')}`;
+        const generatedToken = 'dmmc_tok_' + randId;
         setDeviceToken(generatedToken);
         localStorage.setItem('dmmc_device_token', generatedToken);
       }

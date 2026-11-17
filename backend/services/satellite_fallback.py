@@ -94,7 +94,7 @@ class SatelliteFallbackController:
             operational_status="ACTIVE_FAILOVER" if is_satellite_blackout else "STANDBY",
             penetration_frequency="Physical Acoustic Level Telemetry",
             resolution_meters=50.0,
-            provenance_authority="Central Water Commission (CWC) & ASDMA",
+            provenance_authority="Central Water Commission (CWC) & USDMA",
         )
 
         all_streams = [stream_optical, stream_sar, stream_altimetry, stream_ground_hydro]

@@ -8,7 +8,7 @@ import { GovFooter } from '@/components/layout/GovFooter';
 import { MarkSafeModal } from '@/components/citizen/MarkSafeModal';
 import { ReportHazardModal } from '@/components/citizen/ReportHazardModal';
 import { FamilyCheckInModal } from '@/components/citizen/FamilyCheckInModal';
-import { DmmcLocale } from '@/lib/dmmc_localization';
+import { useLanguage } from '@/context/LanguageContext';
 import { 
   Waves, 
   Mountain, 
@@ -21,7 +21,7 @@ import {
 
 export default function EmergencyGuidebookPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [locale, setLocale] = useState<DmmcLocale>('en-IN');
+  const { locale, setLocale, t } = useLanguage();
   const [isMarkSafeOpen, setIsMarkSafeOpen] = useState(false);
   const [isReportHazardOpen, setIsReportHazardOpen] = useState(false);
   const [isFamilyLookupOpen, setIsFamilyLookupOpen] = useState(false);
@@ -36,15 +36,49 @@ export default function EmergencyGuidebookPage() {
         <div className="bg-white border border-slate-200 rounded-lg p-5 sm:p-6 shadow-xs space-y-2">
           <div className="flex items-center gap-2 text-xs font-bold text-red-700 uppercase tracking-wider">
             <AlertTriangle className="w-4 h-4" />
-            <span>Official Himalayan Survival Protocols</span>
+            <span>
+              {locale === 'hi-IN'
+                ? 'आधिकारिक हिमालयी जीवन सुरक्षा प्रोटोकॉल'
+                : locale === 'gbm-IN'
+                ? 'उत्तराखंड डांडा बचाओ नियम'
+                : locale === 'kfy-IN'
+                ? 'उत्तराखंड डांड बचाओ नियम'
+                : 'Official Himalayan Survival Protocols'}
+            </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-            Emergency Evacuation &amp; Safety Guidebook
+            {t.guidebookTitle || 'Emergency Evacuation & Safety Guidebook'}
           </h1>
           <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-3xl">
-            Critical response guidelines for mountain communities and pilgrims traveling along Uttarakhand river valleys (Char Dham &amp; Border Highway Corridors).
+            {locale === 'hi-IN'
+              ? 'चारधाम एवं उत्तराखंड नदी घाटियों में रहने वाले नागरिकों व यात्रियों के लिए आपातकालीन सुरक्षा दिशा-निर्देश।'
+              : 'Critical response guidelines for mountain communities and pilgrims traveling along Uttarakhand river valleys (Char Dham & Border Highway Corridors).'}
           </p>
         </div>
+
+        {/* Dynamic Localized Preparedness Matrix (Offline Preloaded) */}
+        {t.emergencyGuidebook?.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {t.emergencyGuidebook.map((item) => (
+              <div key={item.id} className="bg-white border border-slate-200 rounded-lg p-4 shadow-xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-extrabold text-blue-950">{item.title}</h2>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-red-50 text-red-800 border border-red-200 font-bold">
+                    Helpline: {item.helpline}
+                  </span>
+                </div>
+                <div className="text-xs text-slate-700 space-y-1">
+                  {item.during.map((line, i) => (
+                    <div key={i} className="flex items-start gap-1.5">
+                      <span className="text-emerald-700 font-bold">•</span>
+                      <span>{line}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Hazard Protocol Cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

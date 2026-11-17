@@ -25,6 +25,14 @@ REGION_CONFIG = {
     "center_lat": 30.0668,
     "center_lon": 79.0193,
     "default_zoom": 8,
+    "flood_season": "June - September (SW Monsoon) & February - May (Glacial/Snow Melt)",
+    "available_providers": [
+        "open_meteo",
+        "open_meteo_elevation",
+        "glofas",
+        "usgs",
+        "osm",
+    ],
 
     # Geospatial Bounding Box for the State of Uttarakhand
     "bounds": {
@@ -48,6 +56,7 @@ REGION_CONFIG = {
             "tectonic_setting": "Main Central Thrust (MCT) Footwall",
             "danger_rainfall_mm_hr": 45.0,
             "critical_48h_rainfall_mm": 110.0,
+            "slope_angle_deg": 38.5,
             "char_dham_route": "NH-58 (Badrinath Highway)",
         },
         "UK-RUDRAPRAYAG-01": {
@@ -62,6 +71,7 @@ REGION_CONFIG = {
             "tectonic_setting": "Higher Himalayan Crystalline (HHC)",
             "danger_rainfall_mm_hr": 35.0,
             "critical_48h_rainfall_mm": 95.0,
+            "slope_angle_deg": 40.0,
             "char_dham_route": "NH-107 (Kedarnath Highway)",
         },
         "UK-UTTARKASHI-01": {
@@ -76,6 +86,7 @@ REGION_CONFIG = {
             "tectonic_setting": "MCT & Vaikrita Thrust Zone",
             "danger_rainfall_mm_hr": 40.0,
             "critical_48h_rainfall_mm": 100.0,
+            "slope_angle_deg": 42.0,
             "char_dham_route": "NH-108 (Gangotri Highway)",
         },
         "UK-PITHORAGARH-01": {
@@ -90,6 +101,7 @@ REGION_CONFIG = {
             "tectonic_setting": "Trans-Himalayan Tethyan Fault",
             "danger_rainfall_mm_hr": 40.0,
             "critical_48h_rainfall_mm": 105.0,
+            "slope_angle_deg": 44.0,
             "char_dham_route": "NH-125 (Kailash-Mansarovar Route)",
         },
         "UK-BAGESHWAR-01": {
@@ -104,6 +116,7 @@ REGION_CONFIG = {
             "tectonic_setting": "Central Crystalline Axial Zone",
             "danger_rainfall_mm_hr": 45.0,
             "critical_48h_rainfall_mm": 115.0,
+            "slope_angle_deg": 39.0,
             "char_dham_route": "Kapkot-Pindari Mountain Corridor",
         },
         "UK-TEHRI-01": {
@@ -118,6 +131,7 @@ REGION_CONFIG = {
             "tectonic_setting": "Srinagar Thrust & Lesser Himalaya",
             "danger_rainfall_mm_hr": 50.0,
             "critical_48h_rainfall_mm": 120.0,
+            "slope_angle_deg": 36.0,
             "char_dham_route": "Chamba-Tehri Highway",
         },
         "UK-NAINITAL-01": {
@@ -132,6 +146,7 @@ REGION_CONFIG = {
             "tectonic_setting": "Main Boundary Thrust (MBT) Krol Belt",
             "danger_rainfall_mm_hr": 55.0,
             "critical_48h_rainfall_mm": 130.0,
+            "slope_angle_deg": 46.0,
             "char_dham_route": "NH-109 (Kathgodam-Nainital Highway)",
         },
         "UK-DEHRADUN-01": {
@@ -146,6 +161,7 @@ REGION_CONFIG = {
             "tectonic_setting": "Himalayan Frontal Thrust (HFT) / Dun Valley",
             "danger_rainfall_mm_hr": 60.0,
             "critical_48h_rainfall_mm": 140.0,
+            "slope_angle_deg": 33.0,
             "char_dham_route": "NH-7 & Mussoorie Bypass",
         },
         "UK-PAURI-01": {
@@ -160,6 +176,7 @@ REGION_CONFIG = {
             "tectonic_setting": "Alaknanda Fault Zone",
             "danger_rainfall_mm_hr": 50.0,
             "critical_48h_rainfall_mm": 125.0,
+            "slope_angle_deg": 34.0,
             "char_dham_route": "NH-58 (Srinagar Gateway)",
         },
         "UK-ALMORA-01": {
@@ -174,6 +191,7 @@ REGION_CONFIG = {
             "tectonic_setting": "South Almora Thrust (SAT)",
             "danger_rainfall_mm_hr": 50.0,
             "critical_48h_rainfall_mm": 120.0,
+            "slope_angle_deg": 32.0,
             "char_dham_route": "NH-109 (Kumaon Central Link)",
         },
         "UK-CHAMPAWAT-01": {
@@ -188,6 +206,7 @@ REGION_CONFIG = {
             "tectonic_setting": "Lesser Himalayan Metasedimentary",
             "danger_rainfall_mm_hr": 50.0,
             "critical_48h_rainfall_mm": 125.0,
+            "slope_angle_deg": 37.0,
             "char_dham_route": "NH-125 (Tanakpur-Pithoragarh)",
         },
         "UK-HARIDWAR-01": {
@@ -202,6 +221,7 @@ REGION_CONFIG = {
             "tectonic_setting": "Gangetic Alluvial Foothill Plain",
             "danger_rainfall_mm_hr": 65.0,
             "critical_48h_rainfall_mm": 150.0,
+            "slope_angle_deg": 8.0,
             "char_dham_route": "NH-334 (Haridwar Gateway)",
         },
         "UK-USNAGAR-01": {
@@ -216,6 +236,7 @@ REGION_CONFIG = {
             "tectonic_setting": "Sub-Himalayan Tarai Waterlogged Belt",
             "danger_rainfall_mm_hr": 60.0,
             "critical_48h_rainfall_mm": 140.0,
+            "slope_angle_deg": 3.0,
             "char_dham_route": "NH-74 / NH-109 South Link",
         },
     },

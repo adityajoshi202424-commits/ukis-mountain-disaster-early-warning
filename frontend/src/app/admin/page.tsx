@@ -122,6 +122,8 @@ export default function DmmcAdminOpsPortal() {
   const [smsCustomNotes, setSmsCustomNotes] = useState('');
   const [dispatchingSms, setDispatchingSms] = useState(false);
   const [smsResult, setSmsResult] = useState<any | null>(null);
+  const [broadcastingSubscribers, setBroadcastingSubscribers] = useState(false);
+  const [subscriberBroadcastResult, setSubscriberBroadcastResult] = useState<any | null>(null);
 
   // Check existing session
   useEffect(() => {
@@ -144,6 +146,8 @@ export default function DmmcAdminOpsPortal() {
     if (activeTab === 'authorities') fetchAuthorities();
   }, [authToken, activeTab]);
 
+  const authHeaders: Record<string, string> = authToken ? { Authorization: `Bearer ${authToken}` } : {};
+
   const handleLogin = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setLoadingAuth(true);
@@ -154,48 +158,47 @@ export default function DmmcAdminOpsPortal() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: loginUsername, password: loginPassword }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        setAuthToken(data.access_token);
-        setAdminUser(data.username);
-        localStorage.setItem('dmmc_admin_jwt', data.access_token);
-        localStorage.setItem('dmmc_admin_user', data.username);
-        return;
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || errBody.detail || 'Invalid administrative credentials for DMMC control room');
       }
-
-      // Institutional Demo Fallback
-      if (loginUsername === 'dmmc_admin' || loginUsername === 'admin' || !loginUsername) {
-        const fallbackToken = `jwt-dmmc-state-officer-${Date.now()}`;
-        const u = loginUsername || 'dmmc_admin';
-        setAuthToken(fallbackToken);
-        setAdminUser(u);
-        localStorage.setItem('dmmc_admin_jwt', fallbackToken);
-        localStorage.setItem('dmmc_admin_user', u);
-        return;
-      }
-      throw new Error('Invalid administrative credentials for DMMC control room');
+      const data = await res.json();
+      setAuthToken(data.access_token);
+      setAdminUser(data.username);
+      localStorage.setItem('dmmc_admin_jwt', data.access_token);
+      localStorage.setItem('dmmc_admin_user', data.username);
     } catch (err: any) {
-      if (loginUsername === 'dmmc_admin' || loginUsername === 'admin' || !loginUsername) {
-        const fallbackToken = `jwt-dmmc-state-officer-${Date.now()}`;
-        const u = loginUsername || 'dmmc_admin';
-        setAuthToken(fallbackToken);
-        setAdminUser(u);
-        localStorage.setItem('dmmc_admin_jwt', fallbackToken);
-        localStorage.setItem('dmmc_admin_user', u);
-        return;
-      }
       setLoginError(err.message || 'Authentication error');
     } finally {
       setLoadingAuth(false);
     }
   };
 
-  const handleQuickLogin = () => {
-    const fallbackToken = `jwt-dmmc-state-officer-${Date.now()}`;
-    setAuthToken(fallbackToken);
-    setAdminUser('dmmc_admin');
-    localStorage.setItem('dmmc_admin_jwt', fallbackToken);
-    localStorage.setItem('dmmc_admin_user', 'dmmc_admin');
+  const handleQuickLogin = async () => {
+    setLoadingAuth(true);
+    setLoginError(null);
+    try {
+      const demoUser = 'dmmc_admin';
+      const demoPass = 'DMMC_Uk_Gov_2026!';
+      const res = await fetch(`${API_BASE}/api/v1/admin/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: demoUser, password: demoPass }),
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || errBody.detail || 'Demo authentication failed');
+      }
+      const data = await res.json();
+      setAuthToken(data.access_token);
+      setAdminUser(data.username || demoUser);
+      localStorage.setItem('dmmc_admin_jwt', data.access_token);
+      localStorage.setItem('dmmc_admin_user', data.username || demoUser);
+    } catch (err: any) {
+      setLoginError(err.message || 'Demo login failed');
+    } finally {
+      setLoadingAuth(false);
+    }
   };
 
   const handleLogout = () => {
@@ -245,7 +248,7 @@ export default function DmmcAdminOpsPortal() {
     try {
       const res = await fetch(`${API_BASE}/api/v1/admin/reports/${reportId}/action`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({
           action,
           admin_user: adminUser,
@@ -303,7 +306,7 @@ export default function DmmcAdminOpsPortal() {
     try {
       const res = await fetch(`${API_BASE}/api/v1/admin/shelters/update`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({
           shelter_id: shelterId,
           current_occupancy: editOccupancy[shelterId] ?? 0,
@@ -418,6 +421,33 @@ export default function DmmcAdminOpsPortal() {
     }
   };
 
+  const handleBroadcastSubscribersSms = async () => {
+    setBroadcastingSubscribers(true);
+    setSubscriberBroadcastResult(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/admin/alerts/broadcast-sms`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({
+          district: smsDistrict,
+          hazard_level: smsHazardLevel,
+          river_surge_m_hr: Number(smsSurgeRate),
+          custom_notes: smsCustomNotes || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setSubscriberBroadcastResult({ error: data.detail || 'Subscriber broadcast failed' });
+      } else {
+        setSubscriberBroadcastResult(data);
+      }
+    } catch (err: any) {
+      setSubscriberBroadcastResult({ error: err?.message || 'Network error' });
+    } finally {
+      setBroadcastingSubscribers(false);
+    }
+  };
+
   const handleIssueAlert = async (e: React.FormEvent) => {
     e.preventDefault();
     setIssuingAlert(true);
@@ -482,7 +512,7 @@ export default function DmmcAdminOpsPortal() {
     try {
       const res = await fetch(`${API_BASE}/api/v1/admin/alerts/issue`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify(alertPayload),
       });
       if (!res.ok) throw new Error('Alert issuance failed on backend pipeline');
@@ -505,7 +535,7 @@ export default function DmmcAdminOpsPortal() {
     try {
       const res = await fetch(`${API_BASE}/api/v1/admin/alerts/override`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({
           sensor_id: overrideSensorId,
           district: overrideDistrict,
@@ -1758,6 +1788,41 @@ export default function DmmcAdminOpsPortal() {
                     <Send className={`w-4 h-4 ${dispatchingSms ? 'animate-bounce' : ''}`} />
                     <span>{dispatchingSms ? 'Dispatching Vernacular SMS...' : 'Dispatch Live Vernacular SMS Push'}</span>
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={handleBroadcastSubscribersSms}
+                    disabled={broadcastingSubscribers}
+                    className="w-full py-2.5 bg-indigo-700 hover:bg-indigo-800 text-white font-bold rounded-lg text-xs uppercase tracking-wider transition shadow-sm flex items-center justify-center gap-2"
+                  >
+                    <Radio className="w-4 h-4" />
+                    <span>
+                      {broadcastingSubscribers
+                        ? 'Broadcasting to Subscribers...'
+                        : `Broadcast Multilingual SMS to All ${smsDistrict} Subscribers`}
+                    </span>
+                  </button>
+
+                  {subscriberBroadcastResult && (
+                    <div
+                      className={`p-3 rounded-lg text-xs border ${
+                        subscriberBroadcastResult.error
+                          ? 'bg-red-50 border-red-300 text-red-900'
+                          : 'bg-indigo-50 border-indigo-200 text-indigo-950'
+                      }`}
+                    >
+                      {subscriberBroadcastResult.error ? (
+                        <strong>{subscriberBroadcastResult.error}</strong>
+                      ) : (
+                        <div className="space-y-1 font-mono text-[11px]">
+                          <div className="font-bold">
+                            Status: {subscriberBroadcastResult.status} ({subscriberBroadcastResult.total_matched} matched, {subscriberBroadcastResult.live_dispatched} carrier-sent)
+                          </div>
+                          <div>Dispatch ID: {subscriberBroadcastResult.dispatch_id}</div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </form>
               </div>
 

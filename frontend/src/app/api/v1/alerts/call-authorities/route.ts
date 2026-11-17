@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { STATIONS } from '@/lib/mountain_stations';
+import { fetchSingleGloFAS, fetchSingleOpenMeteo } from '@/lib/live_telemetry';
+import { appendAuditEntry } from '@/lib/ops_store';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,42 +13,26 @@ export async function POST(req: NextRequest) {
     const customDirective = body.custom_directive || 'Deploy SDRF quick response teams and evacuate riparian corridors.';
     const recipientOverride = body.recipient_override_phone;
 
-    // Look up station for real coordinates
-    const foundStation = Object.values(STATIONS).find(
-      (s) => s.district.toLowerCase() === district.toLowerCase()
-    ) || STATIONS['UK-CHAMOLI-01'];
+    const foundStation =
+      Object.values(STATIONS).find((s) => s.district.toLowerCase() === district.toLowerCase()) ||
+      STATIONS['UK-CHAMOLI-01'];
 
-    let liveRain = body.rainfall_velocity_mm_hr ?? 0.0;
-    let liveSurge = body.rate_of_rise_m_hr ?? 0.0;
+    let liveRain: number | null = body.rainfall_velocity_mm_hr ?? null;
+    let liveSurge: number | null = body.rate_of_rise_m_hr ?? null;
 
-    // If not supplied, fetch live from Open-Meteo
-    if (!body.rainfall_velocity_mm_hr || !body.rate_of_rise_m_hr) {
-      try {
-        const omRes = await fetch(
-          `https://api.open-meteo.com/v1/forecast?latitude=${foundStation.lat}&longitude=${foundStation.lon}&current=precipitation`,
-          { cache: 'no-store' }
-        );
-        if (omRes.ok) {
-          const d = await omRes.json();
-          liveRain = d.current?.precipitation ?? 0.0;
-        }
-      } catch {}
-
-      try {
-        const fRes = await fetch(
-          `https://flood-api.open-meteo.com/v1/flood?latitude=${foundStation.lat}&longitude=${foundStation.lon}&daily=river_discharge&forecast_days=1`,
-          { cache: 'no-store' }
-        );
-        if (fRes.ok) {
-          const fd = await fRes.json();
-          const discharge = fd.daily?.river_discharge?.[0] || 0.0;
-          liveSurge = Math.round((discharge / 60.0) * 10) / 10;
-        }
-      } catch {}
+    if (liveRain === null || liveSurge === null) {
+      const [weather, glofas] = await Promise.all([
+        fetchSingleOpenMeteo(foundStation.lat, foundStation.lon),
+        fetchSingleGloFAS(foundStation.lat, foundStation.lon, 1),
+      ]);
+      if (liveRain === null) liveRain = weather.rain1h_mm;
+      if (liveSurge === null && glofas.currentDischargeCumecs !== null) {
+        liveSurge = Math.round((glofas.currentDischargeCumecs / 60.0) * 10) / 10;
+      }
     }
 
-    const rateOfRise = liveSurge > 0 ? liveSurge : 0.8;
-    const rainVelocity = liveRain > 0 ? liveRain : 0.0;
+    const rateOfRise = liveSurge ?? 0.0;
+    const rainVelocity = liveRain ?? 0.0;
     const leadTime = body.lead_time_minutes || (severity === 'CRITICAL' ? 30 : 90);
 
     const callRecords = [
@@ -79,9 +65,16 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    appendAuditEntry(
+      'IVR_AUTHORITY_ESCALATION',
+      'dmmc_seoc_escalation',
+      district,
+      `Dispatched ${callRecords.length} automated voice escalation call(s) (${severity}).`
+    );
+
     return NextResponse.json({
       status: 'ESCALATION_CALLS_INITIATED',
-      district: district,
+      district,
       hazard_severity: severity,
       calls_initiated: callRecords.length,
       mode: 'LIVE_STANDALONE_ESCALATION',

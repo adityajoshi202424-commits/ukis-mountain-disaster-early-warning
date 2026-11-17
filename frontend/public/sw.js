@@ -80,11 +80,12 @@ self.addEventListener('fetch', (event) => {
           return cachedResponse;
         }
 
-        // Return offline JSON for API requests
+        // Return 503 offline JSON for uncached API requests so clients retain their localStorage alert cache
         if (event.request.url.includes('/api/')) {
           return new Response(JSON.stringify(OFFLINE_EMERGENCY_STATE), {
             headers: { 'Content-Type': 'application/json' },
-            status: 200,
+            status: 503,
+            statusText: 'Offline Service Unavailable',
           });
         }
 
@@ -113,8 +114,8 @@ self.addEventListener('push', (event) => {
 
   const notificationOptions = {
     body: alertData.body,
-    icon: '/icon-192.png',
-    badge: '/icon-192.png',
+    icon: '/icon.svg',
+    badge: '/icon.svg',
     tag: alertData.tag || 'disaster-alert',
     renotify: true,
     requireInteraction: true, // Remains on screen until user interacts

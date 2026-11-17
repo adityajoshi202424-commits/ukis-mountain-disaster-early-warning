@@ -4,11 +4,14 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { TopNav } from '@/components/nav/TopNav';
 import { GovFooter } from '@/components/layout/GovFooter';
 import { CitizenDrawer } from '@/components/nav/CitizenDrawer';
+import { MarkSafeModal } from '@/components/citizen/MarkSafeModal';
+import { ReportHazardModal } from '@/components/citizen/ReportHazardModal';
+import { FamilyCheckInModal } from '@/components/citizen/FamilyCheckInModal';
 import { SosFab } from '@/components/alerts/SosFab';
 import { AiCommanderBot } from '@/components/common/AiCommanderBot';
 import { ZeroDataAlertModal } from '@/components/common/ZeroDataAlertModal';
-import { UTTARAKHAND_DISTRICTS, UttarakhandDistrict } from '@/types/shared_cap';
-import { DmmcLocale } from '@/lib/dmmc_localization';
+import { UTTARAKHAND_DISTRICTS } from '@/types/shared_cap';
+import { useLanguage } from '@/context/LanguageContext';
 import {
   Mountain,
   AlertTriangle,
@@ -44,20 +47,30 @@ export default function MountainIntelligencePage() {
   const [selectedDistrict, setSelectedDistrict] = useState<string>('Chamoli');
   const [loading, setLoading] = useState<boolean>(true);
   const [intelligenceData, setIntelligenceData] = useState<any>(null);
+  const [prioritizationData, setPrioritizationData] = useState<any>(null);
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
-  const [locale, setLocale] = useState<DmmcLocale>('en-IN');
+  const [lowBandwidth, setLowBandwidth] = useState<boolean>(false);
+  const [isMarkSafeOpen, setIsMarkSafeOpen] = useState<boolean>(false);
+  const [isReportHazardOpen, setIsReportHazardOpen] = useState<boolean>(false);
+  const [isFamilyLookupOpen, setIsFamilyLookupOpen] = useState<boolean>(false);
+  const { locale, setLocale } = useLanguage();
   const [isZeroDataModalOpen, setIsZeroDataModalOpen] = useState<boolean>(false);
   const [lastSyncTime, setLastSyncTime] = useState<string>('Syncing...');
 
   const fetchIntelligence = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/v1/mountain/intelligence/problems?district=${encodeURIComponent(selectedDistrict)}`, {
-        cache: 'no-store'
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setIntelligenceData(data);
+      const [probRes, prioRes] = await Promise.all([
+        fetch(`/api/v1/mountain/intelligence/problems?district=${encodeURIComponent(selectedDistrict)}`, {
+          cache: 'no-store',
+        }),
+        fetch('/api/v1/mountain/prioritization', { cache: 'no-store' }),
+      ]);
+      if (probRes.ok) {
+        setIntelligenceData(await probRes.json());
+      }
+      if (prioRes.ok) {
+        setPrioritizationData(await prioRes.json());
       }
     } catch (err) {
       console.warn('Failed to fetch mountain intelligence', err);
@@ -121,7 +134,13 @@ export default function MountainIntelligencePage() {
                 <span>UKIS 2026 P-011 &bull; 100% Real-Time Empirical Physics</span>
               </div>
               <h1 className="text-xl sm:text-2xl md:text-3xl font-black text-white tracking-tight">
-                Himalayan Mountain Disaster &amp; Early Warning Intelligence Hub
+                {locale === 'hi-IN'
+                  ? 'हिमालयी पर्वतीय आपदा एवं पूर्व चेतावनी बुद्धिमत्ता केंद्र'
+                  : locale === 'gbm-IN'
+                  ? 'उत्तराखंड डांड्युं मा आफत की पैली चेताउनी केंद्र'
+                  : locale === 'kfy-IN'
+                  ? 'उत्तराखंड डांड म आफत की पैली चेताउनी केंद्र'
+                  : 'Himalayan Mountain Disaster & Early Warning Intelligence Hub'}
               </h1>
               <p className="text-xs sm:text-sm text-slate-300 leading-relaxed font-normal">
                 Continuous real-time telemetry analysis of unique Himalayan mountain challenges: GLOFs, orographic cloudbursts, canyon wavefront hydraulics, seismic cascades, and physical sensor failover. <strong className="text-emerald-400">Zero data fabricated. Zero hardcoding.</strong>
@@ -367,6 +386,74 @@ export default function MountainIntelligencePage() {
         </div>
 
         {/* =================================================================== */}
+        {/* FIELD-MONITORING & TELEMETRY PRIORITIZATION MATRIX (UKIS P-011)     */}
+        {/* =================================================================== */}
+        {prioritizationData?.zones?.length > 0 && (
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+              <div>
+                <h2 className="text-base font-black uppercase tracking-wider text-white flex items-center gap-2">
+                  <Compass className="w-5 h-5 text-cyan-400" />
+                  <span>Field-Monitoring &amp; Gauge Deployment Prioritization Matrix</span>
+                </h2>
+                <p className="text-xs text-slate-400 font-mono mt-0.5">
+                  {prioritizationData.methodology}
+                </p>
+              </div>
+              <span className="px-3 py-1 bg-amber-900/50 border border-amber-500/60 text-amber-200 rounded-full text-xs font-mono font-bold">
+                P1 Priority Zones: {prioritizationData.p1_count} / {prioritizationData.total_zones}
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-800 text-slate-400 uppercase font-mono text-[10px]">
+                    <th className="py-2 pr-3">Rank / District</th>
+                    <th className="py-2 pr-3">Tier</th>
+                    <th className="py-2 pr-3">Priority Score</th>
+                    <th className="py-2 pr-3">Hazard / Blind-Spot</th>
+                    <th className="py-2">Recommended Field Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/70">
+                  {prioritizationData.zones.slice(0, 8).map((zone: any, idx: number) => (
+                    <tr key={zone.station_id} className="hover:bg-slate-950/60">
+                      <td className="py-2.5 pr-3 font-semibold text-white">
+                        #{idx + 1} {zone.district}
+                        <span className="block text-[10px] font-mono text-slate-400">
+                          {zone.station_name} ({zone.slope_angle_deg}° / {zone.elevation_m}m)
+                        </span>
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                            zone.priority_tier === 'P1_IMMEDIATE_FIELD_DEPLOY'
+                              ? 'bg-red-900/70 text-red-200 border border-red-600'
+                              : zone.priority_tier === 'P2_HIGH_SURVEILLANCE'
+                              ? 'bg-amber-900/60 text-amber-200 border border-amber-600'
+                              : 'bg-emerald-900/50 text-emerald-200 border border-emerald-700'
+                          }`}
+                        >
+                          {zone.priority_tier}
+                        </span>
+                      </td>
+                      <td className="py-2.5 pr-3 font-mono font-black text-cyan-300">
+                        {zone.priority_score}/100
+                      </td>
+                      <td className="py-2.5 pr-3 font-mono text-[11px] text-slate-300">
+                        H:{zone.hazard_pressure_score} &bull; Gap:{zone.observational_gap_score}
+                      </td>
+                      <td className="py-2.5 text-slate-300">{zone.recommended_field_action}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* =================================================================== */}
         {/* ARCHITECTURAL PROVENANCE FOOTNOTE                                   */}
         {/* =================================================================== */}
         <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 text-xs text-slate-400 space-y-1.5">
@@ -380,6 +467,21 @@ export default function MountainIntelligencePage() {
       </main>
 
       {/* Floating Speed Dial & Zero-Data Alert Modal */}
+      <CitizenDrawer
+        isOpen={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        currentLocale={locale}
+        onSelectLocale={setLocale}
+        onOpenMarkSafe={() => setIsMarkSafeOpen(true)}
+        onOpenReportHazard={() => setIsReportHazardOpen(true)}
+        onOpenFamilyLookup={() => setIsFamilyLookupOpen(true)}
+        lowBandwidth={lowBandwidth}
+        onToggleLowBandwidth={() => setLowBandwidth(!lowBandwidth)}
+        lastSyncTime={lastSyncTime}
+      />
+      <MarkSafeModal isOpen={isMarkSafeOpen} onClose={() => setIsMarkSafeOpen(false)} />
+      <ReportHazardModal isOpen={isReportHazardOpen} onClose={() => setIsReportHazardOpen(false)} />
+      <FamilyCheckInModal isOpen={isFamilyLookupOpen} onClose={() => setIsFamilyLookupOpen(false)} />
       <SosFab />
       <ZeroDataAlertModal
         isOpen={isZeroDataModalOpen}

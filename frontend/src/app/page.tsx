@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { TopNav } from '@/components/nav/TopNav';
 import { CitizenDrawer } from '@/components/nav/CitizenDrawer';
 import { ActiveAlertsList } from '@/components/alerts/ActiveAlertsList';
@@ -11,15 +12,28 @@ import { GovFooter } from '@/components/layout/GovFooter';
 import { MarkSafeModal } from '@/components/citizen/MarkSafeModal';
 import { ReportHazardModal } from '@/components/citizen/ReportHazardModal';
 import { FamilyCheckInModal } from '@/components/citizen/FamilyCheckInModal';
+import { SmsAndPushAlertBanner } from '@/components/citizen/SmsAndPushAlertBanner';
 import { ZeroDataAlertModal } from '@/components/common/ZeroDataAlertModal';
-import { CapAlertItem, UttarakhandDistrict } from '@/types/shared_cap';
-import { AlertTriangle, RefreshCw, Radio, ChevronRight, Activity } from 'lucide-react';
+import type { DistrictMapState } from '@/components/gis/BhuvanGisMap';
+import { CapAlertItem, UttarakhandDistrict, UTTARAKHAND_DISTRICTS } from '@/types/shared_cap';
+import { AlertTriangle, RefreshCw, Radio, ChevronRight, Activity, MapPin, Navigation } from 'lucide-react';
 import { AiCommanderBot } from '@/components/common/AiCommanderBot';
 import { useLanguage } from '@/context/LanguageContext';
 
+const BhuvanGisMap = dynamic(() => import('@/components/gis/BhuvanGisMap'), {
+  ssr: false,
+  loading: () => (
+    <div className="w-full h-[420px] rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center text-slate-300 text-xs font-mono">
+      Loading Uttarakhand 13-District ISRO Bhuvan &amp; Leaflet GIS Map...
+    </div>
+  ),
+});
+
 export default function ActiveAlertsLandingPage() {
-  const { locale, setLocale, t } = useLanguage();
+  const { locale, setLocale, translateDistrict } = useLanguage();
   const [alerts, setAlerts] = useState<CapAlertItem[]>([]);
+  const [districtStates, setDistrictStates] = useState<Record<string, DistrictMapState>>({});
+  const [corridors, setCorridors] = useState<Array<{ corridor: string; district: string; status: string; rain24hMm: number | null }>>([]);
   const [loading, setLoading] = useState(true);
   const [selectedDistrict, setSelectedDistrict] = useState<UttarakhandDistrict | 'ALL'>('ALL');
   const [selectedAlert, setSelectedAlert] = useState<CapAlertItem | null>(null);
@@ -39,6 +53,8 @@ export default function ActiveAlertsLandingPage() {
         const data = await res.json();
         const activeItems: CapAlertItem[] = data.alerts || data.active_alerts || [];
         setAlerts(activeItems);
+        if (data.district_states) setDistrictStates(data.district_states);
+        if (Array.isArray(data.char_dham_corridors)) setCorridors(data.char_dham_corridors);
         if (typeof window !== 'undefined') {
           localStorage.setItem('dmmc_cached_alerts', JSON.stringify(activeItems));
         }
@@ -218,6 +234,121 @@ export default function ActiveAlertsLandingPage() {
             </div>
           </div>
         </div>
+
+        {/* State-Wide 13-District Command GIS Map & Char Dham Corridors */}
+        <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm sm:text-base font-extrabold text-slate-900 flex items-center gap-2">
+                <MapPin className="w-4 h-4 text-blue-700" />
+                <span>
+                  {locale === 'hi-IN'
+                    ? 'उत्तराखंड राज्यव्यापी 13-जिला लाइव GIS मानचित्र एवं चारधाम स्थिति'
+                    : locale === 'gbm-IN'
+                    ? 'उत्तराखंड 13-जिला लाइव मानचित्र अर चारधाम स्थिति'
+                    : locale === 'kfy-IN'
+                    ? 'उत्तराखंड 13-जिला लाइव मानचित्र अर चारधाम हालत'
+                    : 'Uttarakhand All-13-District Live Operations Map & Char Dham Corridors'}
+                </span>
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                {locale === 'hi-IN'
+                  ? 'किसी भी जिले पर क्लिक करें — लाइव वर्षा, नदी प्रवाह (GloFAS) और सुरक्षित मार्ग देखें।'
+                  : 'Click any district pin or pill below to focus live rainfall, GloFAS river flow, hazard tier, and safe shelter routes.'}
+              </p>
+            </div>
+
+            {selectedDistrict !== 'ALL' && (
+              <button
+                type="button"
+                onClick={() => setSelectedDistrict('ALL')}
+                className="text-xs font-bold px-3 py-1.5 rounded-md bg-blue-50 text-blue-900 border border-blue-200 hover:bg-blue-100 transition"
+              >
+                {locale === 'hi-IN' ? 'पूरा उत्तराखंड देखें (13 जिले)' : 'Reset View: All 13 Districts'}
+              </button>
+            )}
+          </div>
+
+          {/* Interactive 13-District Status Strip */}
+          <div className="flex flex-wrap gap-1.5">
+            {UTTARAKHAND_DISTRICTS.map((dist) => {
+              const st = districtStates[dist];
+              const isSelected = selectedDistrict === dist;
+              const tier = st?.tier || 'NORMAL';
+              const badgeColor =
+                tier === 'CRITICAL'
+                  ? 'bg-red-600 text-white border-red-700'
+                  : tier === 'SEVERE'
+                  ? 'bg-orange-500 text-white border-orange-600'
+                  : tier === 'ADVISORY'
+                  ? 'bg-amber-400 text-slate-950 border-amber-500'
+                  : 'bg-emerald-50 text-emerald-900 border-emerald-200';
+              return (
+                <button
+                  key={dist}
+                  type="button"
+                  onClick={() => setSelectedDistrict(isSelected ? 'ALL' : dist)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold border transition flex items-center gap-1.5 ${badgeColor} ${
+                    isSelected ? 'ring-2 ring-slate-900 scale-[1.02]' : 'opacity-90 hover:opacity-100'
+                  }`}
+                >
+                  <span>{translateDistrict(dist)}</span>
+                  {st && (
+                    <span className="font-mono text-[10px] opacity-90">
+                      {st.temp_c !== null ? `${Math.round(st.temp_c)}°C` : ''}
+                      {st.rain24h_mm !== null && st.rain24h_mm > 0 ? ` · ${st.rain24h_mm}mm` : ''}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <BhuvanGisMap
+            currentLocale={locale}
+            stationStates={districtStates}
+            selectedDistrict={selectedDistrict}
+            onSelectDistrict={(d) => setSelectedDistrict(d as UttarakhandDistrict)}
+            lowBandwidthMode={lowBandwidth}
+            heightClass="h-[430px]"
+          />
+
+          {/* Char Dham & Border Transit Corridors Strip */}
+          {corridors.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
+              {corridors.map((c) => (
+                <div
+                  key={c.corridor}
+                  className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-xs"
+                >
+                  <div className="min-w-0 pr-2">
+                    <div className="font-bold text-slate-900 truncate flex items-center gap-1">
+                      <Navigation className="w-3 h-3 text-blue-700 flex-shrink-0" />
+                      <span className="truncate">{c.corridor}</span>
+                    </div>
+                    <div className="text-[10px] text-slate-500 font-mono">
+                      {c.district} {c.rain24hMm !== null ? `· ${c.rain24hMm} mm/24h` : ''}
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold flex-shrink-0 ${
+                      c.status === 'HALT_EVACUATE'
+                        ? 'bg-red-100 text-red-900 border border-red-300'
+                        : c.status === 'ESCORT_CAUTION'
+                        ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                        : 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                    }`}
+                  >
+                    {c.status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Citizen Direct SMS & Web Push Opt-In */}
+        <SmsAndPushAlertBanner defaultDistrict={selectedDistrict} />
 
         {/* weather.gov Active Alerts Feed List */}
         <ActiveAlertsList

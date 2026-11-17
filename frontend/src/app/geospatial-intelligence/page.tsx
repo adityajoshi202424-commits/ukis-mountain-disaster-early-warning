@@ -33,7 +33,7 @@ import {
 import { TopNav } from '@/components/nav/TopNav';
 import { GovFooter } from '@/components/layout/GovFooter';
 import { CitizenDrawer } from '@/components/nav/CitizenDrawer';
-import { DmmcLocale } from '@/lib/dmmc_localization';
+import { useLanguage } from '@/context/LanguageContext';
 
 interface OfficerSession {
   officerId: string;
@@ -130,7 +130,7 @@ export default function GeospatialIntelligencePage() {
 
   // Navigation drawer
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [locale, setLocale] = useState<DmmcLocale>('en-IN');
+  const { locale, setLocale } = useLanguage();
   const [lowBandwidth, setLowBandwidth] = useState(false);
 
   // Map reference
@@ -486,9 +486,9 @@ export default function GeospatialIntelligencePage() {
           onClose={() => setDrawerOpen(false)}
           currentLocale={locale}
           onSelectLocale={setLocale}
-          onOpenMarkSafe={() => {}}
-          onOpenReportHazard={() => {}}
-          onOpenFamilyLookup={() => {}}
+          onOpenMarkSafe={() => { }}
+          onOpenReportHazard={() => { }}
+          onOpenFamilyLookup={() => { }}
           lowBandwidth={lowBandwidth}
           onToggleLowBandwidth={() => setLowBandwidth((prev) => !prev)}
         />
@@ -633,9 +633,9 @@ export default function GeospatialIntelligencePage() {
         onClose={() => setDrawerOpen(false)}
         currentLocale={locale}
         onSelectLocale={setLocale}
-        onOpenMarkSafe={() => {}}
-        onOpenReportHazard={() => {}}
-        onOpenFamilyLookup={() => {}}
+        onOpenMarkSafe={() => { }}
+        onOpenReportHazard={() => { }}
+        onOpenFamilyLookup={() => { }}
         lowBandwidth={lowBandwidth}
         onToggleLowBandwidth={() => setLowBandwidth((prev) => !prev)}
       />
@@ -729,15 +729,14 @@ export default function GeospatialIntelligencePage() {
                     Composite Threat Assessment
                   </span>
                   <span
-                    className={`text-xs font-extrabold px-2.5 py-1 rounded font-mono ${
-                      riskData.explainableAi.threatLevel === 'EXTREME'
+                    className={`text-xs font-extrabold px-2.5 py-1 rounded font-mono ${riskData.explainableAi.threatLevel === 'EXTREME'
                         ? 'bg-purple-900 text-purple-200 border border-purple-500 animate-pulse'
                         : riskData.explainableAi.threatLevel === 'CRITICAL'
-                        ? 'bg-red-900 text-red-200 border border-red-500 animate-pulse'
-                        : riskData.explainableAi.threatLevel === 'ELEVATED'
-                        ? 'bg-amber-900 text-amber-200 border border-amber-500'
-                        : 'bg-emerald-900 text-emerald-200 border border-emerald-500'
-                    }`}
+                          ? 'bg-red-900 text-red-200 border border-red-500 animate-pulse'
+                          : riskData.explainableAi.threatLevel === 'ELEVATED'
+                            ? 'bg-amber-900 text-amber-200 border border-amber-500'
+                            : 'bg-emerald-900 text-emerald-200 border border-emerald-500'
+                      }`}
                   >
                     {riskData.explainableAi.threatLevel}
                   </span>
@@ -886,41 +885,37 @@ export default function GeospatialIntelligencePage() {
             <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
               <button
                 onClick={() => setActiveLayers((p) => ({ ...p, historical: !p.historical }))}
-                className={`px-2.5 py-1 rounded border transition-colors ${
-                  activeLayers.historical
+                className={`px-2.5 py-1 rounded border transition-colors ${activeLayers.historical
                     ? 'bg-red-950 border-red-500 text-red-200'
                     : 'bg-slate-950 border-slate-700 text-slate-500'
-                }`}
+                  }`}
               >
                 Catastrophe Baselines (2013/2021)
               </button>
               <button
                 onClick={() => setActiveLayers((p) => ({ ...p, wavefront: !p.wavefront }))}
-                className={`px-2.5 py-1 rounded border transition-colors ${
-                  activeLayers.wavefront
+                className={`px-2.5 py-1 rounded border transition-colors ${activeLayers.wavefront
                     ? 'bg-cyan-950 border-cyan-500 text-cyan-200'
                     : 'bg-slate-950 border-slate-700 text-slate-500'
-                }`}
+                  }`}
               >
                 Wavefront Vector (Manning ETA)
               </button>
               <button
                 onClick={() => setActiveLayers((p) => ({ ...p, infrastructure: !p.infrastructure }))}
-                className={`px-2.5 py-1 rounded border transition-colors ${
-                  activeLayers.infrastructure
+                className={`px-2.5 py-1 rounded border transition-colors ${activeLayers.infrastructure
                     ? 'bg-emerald-950 border-emerald-500 text-emerald-200'
                     : 'bg-slate-950 border-slate-700 text-slate-500'
-                }`}
+                  }`}
               >
                 120dB Sirens &amp; Cell BTS
               </button>
               <button
                 onClick={() => setActiveLayers((p) => ({ ...p, earthquake: !p.earthquake }))}
-                className={`px-2.5 py-1 rounded border transition-colors ${
-                  activeLayers.earthquake
+                className={`px-2.5 py-1 rounded border transition-colors ${activeLayers.earthquake
                     ? 'bg-purple-950 border-purple-500 text-purple-200'
                     : 'bg-slate-950 border-slate-700 text-slate-500'
-                }`}
+                  }`}
               >
                 USGS Earthquakes
               </button>

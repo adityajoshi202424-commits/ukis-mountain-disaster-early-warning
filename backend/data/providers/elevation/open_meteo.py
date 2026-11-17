@@ -16,11 +16,13 @@ import structlog
 from backend.data.providers.base import (
     DataProvider,
     DataProvenance,
+    LoopSafeAsyncClient,
     Observation,
     ObservationBatch,
     ProviderStatus,
     QualityStatus,
 )
+from backend.services.resilient_cache import resilient_cache
 
 logger = structlog.get_logger(__name__)
 
@@ -31,7 +33,11 @@ class OpenMeteoElevationProvider(DataProvider):
     """Provider for real DEM elevations from Open-Meteo."""
 
     def __init__(self):
-        self._client = httpx.AsyncClient(timeout=20.0)
+        self._client_pool = LoopSafeAsyncClient(timeout=15.0, max_connections=20, max_keepalive=10)
+
+    @property
+    def _client(self) -> httpx.AsyncClient:
+        return self._client_pool.get()
 
     @property
     def name(self) -> str:
@@ -134,7 +140,11 @@ class OpenMeteoElevationProvider(DataProvider):
         }
 
     async def get_elevation(self, latitude: float, longitude: float) -> Optional[float]:
-        """Fetch real elevation in meters for a given coordinate."""
+        """Fetch real elevation in meters for a given coordinate (24h cached for static DEM)."""
+        cache_key = f"elev:{round(latitude, 4)}:{round(longitude, 4)}"
+        cached = resilient_cache.get(cache_key)
+        if cached is not None:
+            return float(cached)
         try:
             resp = await self._client.get(
                 ELEVATION_URL,
@@ -143,10 +153,14 @@ class OpenMeteoElevationProvider(DataProvider):
             if resp.status_code == 200:
                 data = resp.json()
                 elevations = data.get("elevation")
+                val: Optional[float] = None
                 if isinstance(elevations, list) and len(elevations) > 0:
-                    return float(elevations[0])
+                    val = float(elevations[0])
                 elif isinstance(elevations, (int, float)):
-                    return float(elevations)
+                    val = float(elevations)
+                if val is not None:
+                    resilient_cache.set(cache_key, val, ttl_seconds=86400)
+                return val
             logger.warning("elevation_fetch_failed", status=resp.status_code, lat=latitude, lon=longitude)
             return None
         except Exception as e:
@@ -174,7 +188,7 @@ class OpenMeteoElevationProvider(DataProvider):
             return [None] * len(coordinates)
 
     async def close(self):
-        await self._client.aclose()
+        await self._client_pool.close_all()
 
 
 elevation_provider = OpenMeteoElevationProvider()

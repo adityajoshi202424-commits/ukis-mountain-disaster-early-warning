@@ -13,7 +13,7 @@ interface TopNavProps {
 
 export function TopNav({ onOpenDrawer, hasActiveAlerts = false }: TopNavProps) {
   const pathname = usePathname();
-  const { locale, t, fontSize, setFontSize, highContrast, toggleHighContrast } = useLanguage();
+  const { locale, setLocale, t, fontSize, setFontSize, highContrast, toggleHighContrast } = useLanguage();
 
   const getNavLabel = (key: string) => {
     switch (key) {
@@ -115,9 +115,31 @@ export function TopNav({ onOpenDrawer, hasActiveAlerts = false }: TopNavProps) {
           </div>
         </div>
 
-        {/* Accessibility Controls: Font Resizing & High Contrast (GIGW 3.0) */}
+        {/* Visible 1-Click Language Switcher + Accessibility Controls (GIGW 3.0) */}
         <div className="flex items-center gap-2">
-          <div className="flex items-center border border-slate-700 rounded overflow-hidden">
+          <div className="flex items-center border border-slate-700 rounded overflow-hidden" role="group" aria-label="Language switcher">
+            {([
+              { code: 'en-IN', label: 'EN' },
+              { code: 'hi-IN', label: 'हिन्दी' },
+              { code: 'gbm-IN', label: 'गढ़वाली' },
+              { code: 'kfy-IN', label: 'कुमाऊँनी' },
+            ] as const).map((lang) => (
+              <button
+                key={lang.code}
+                type="button"
+                onClick={() => setLocale(lang.code)}
+                className={`px-2 py-0.5 text-[10px] font-bold transition-colors border-r last:border-r-0 border-slate-700 ${
+                  locale === lang.code
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                }`}
+              >
+                {lang.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="hidden sm:flex items-center border border-slate-700 rounded overflow-hidden">
             <button
               onClick={() => setFontSize('normal')}
               className={`px-1.5 py-0.5 text-[10px] font-bold ${

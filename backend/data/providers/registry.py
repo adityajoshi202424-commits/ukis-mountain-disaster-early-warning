@@ -80,21 +80,27 @@ class ProviderRegistry:
         return self._providers.get(name)
 
     async def check_all_health(self) -> dict[str, ProviderHealth]:
-        """Check health of all registered providers."""
+        """Check health of all registered providers concurrently."""
+        import asyncio
+
+        items = list(self._providers.items())
+        health_checks = await asyncio.gather(
+            *(provider.health() for _, provider in items),
+            return_exceptions=True,
+        )
         results: dict[str, ProviderHealth] = {}
-        for name, provider in self._providers.items():
-            try:
-                health = await provider.health()
-                results[name] = health
-                self._health_cache[name] = health
-            except Exception as e:
-                logger.error("health_check_failed", provider=name, error=str(e))
+        for (name, _), health_or_err in zip(items, health_checks):
+            if isinstance(health_or_err, Exception):
+                logger.error("health_check_failed", provider=name, error=str(health_or_err))
                 results[name] = ProviderHealth(
                     provider_name=name,
                     status=ProviderStatus.ERROR,
-                    last_error=str(e),
+                    last_error=str(health_or_err),
                     last_error_time=datetime.now(timezone.utc),
                 )
+            else:
+                results[name] = health_or_err
+                self._health_cache[name] = health_or_err
         return results
 
     async def get_health(self, provider_name: str) -> Optional[ProviderHealth]:

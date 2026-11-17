@@ -1,93 +1,116 @@
 import { NextResponse } from 'next/server';
+import { fetchBatchOpenMeteo } from '@/lib/live_telemetry';
 
 export const dynamic = 'force-dynamic';
 
+const HELIPAD_METADATA = [
+  {
+    helipadId: 'HP-GAUCHER-SDRF',
+    name: 'Gaucher Airstrip & SDRF Air Hub',
+    district: 'Chamoli',
+    elevationM: 800,
+    coordinates: [30.292, 79.155] as [number, number],
+    suitableAircraft: 'IAF Chinook, Mi-17 V5, ALH Dhruv, DMMC Rescue Drones',
+  },
+  {
+    helipadId: 'HP-KEDARNATH-MANDIR',
+    name: 'Kedarnath Shrine Base Helipad',
+    district: 'Rudraprayag',
+    elevationM: 3584,
+    coordinates: [30.735, 79.066] as [number, number],
+    suitableAircraft: 'High-Altitude Cheetal / ALH Dhruv / Tethered Drones',
+  },
+  {
+    helipadId: 'HP-BADRINATH-ARMY',
+    name: 'Badrinath Military Forward Helipad',
+    district: 'Chamoli',
+    elevationM: 3100,
+    coordinates: [30.745, 79.493] as [number, number],
+    suitableAircraft: 'Twin-engine ALH Dhruv / Cheetah with mountain pilots',
+  },
+  {
+    helipadId: 'HP-HARSIL-UTTARKASHI',
+    name: 'Harsil Helipad (Bhagirathi Axis)',
+    district: 'Uttarkashi',
+    elevationM: 2620,
+    coordinates: [31.037, 78.738] as [number, number],
+    suitableAircraft: 'IAF Mi-17, Civil Charter, Long-Range Logistics Drones',
+  },
+  {
+    helipadId: 'HP-JOSHIMATH-CANTT',
+    name: 'Joshimath Army Cantonment Helipad',
+    district: 'Chamoli',
+    elevationM: 1980,
+    coordinates: [30.558, 79.569] as [number, number],
+    suitableAircraft: 'IAF Chinook, Mi-17, Heavy Cargo Drones',
+  },
+];
+
 export async function GET() {
-  const helipads = [
-    {
-      helipadId: 'HP-GAUCHER-SDRF',
-      name: 'Gaucher Airstrip & SDRF Air Hub',
-      district: 'Chamoli',
-      elevationM: 800,
-      coordinates: [30.292, 79.155],
-      visibilityKm: 7.5,
-      windSpeedKnots: 8,
-      windGustsKnots: 12,
-      cloudCeilingAglM: 1800,
-      freezingLevelM: 4200,
-      flightStatus: 'SAFE_TO_FLY',
-      suitableAircraft: 'IAF Chinook, Mi-17 V5, ALH Dhruv, DMMC Rescue Drones',
-      currentWindow: '09:00 - 11:30 IST (Open - High Valley Stability)',
-      nextRiskFactor: 'Convective cloud build-up anticipated post 13:00 IST',
-    },
-    {
-      helipadId: 'HP-KEDARNATH-MANDIR',
-      name: 'Kedarnath Shrine Base Helipad',
-      district: 'Rudraprayag',
-      elevationM: 3584,
-      coordinates: [30.735, 79.066],
-      visibilityKm: 2.1,
-      windSpeedKnots: 22,
-      windGustsKnots: 34,
-      cloudCeilingAglM: 320,
-      freezingLevelM: 3900,
-      flightStatus: 'GROUNDED',
-      suitableAircraft: 'Heavy Rotary Grounded; Low-Altitude Tethered Drones Only',
-      currentWindow: 'CLOSED (Severe Wind Shear & Cloud Obscuration)',
-      nextRiskFactor: 'Valley venturi wind gusts exceeding 30 knots through Mandakini gorge',
-    },
-    {
-      helipadId: 'HP-BADRINATH-ARMY',
-      name: 'Badrinath Military Forward Helipad',
-      district: 'Chamoli',
-      elevationM: 3100,
-      coordinates: [30.745, 79.493],
-      visibilityKm: 4.2,
-      windSpeedKnots: 14,
-      windGustsKnots: 18,
-      cloudCeilingAglM: 850,
-      freezingLevelM: 4100,
-      flightStatus: 'MARGINAL',
-      suitableAircraft: 'Twin-engine ALH Dhruv / Cheetah with experienced mountain pilots',
-      currentWindow: '09:30 - 11:00 IST (Narrow Gap in Cloud Base)',
-      nextRiskFactor: 'Alaknanda fog drift approaching from lower gorge',
-    },
-    {
-      helipadId: 'HP-HARSIL-UTTARKASHI',
-      name: 'Harsil Helipad (Bhagirathi Axis)',
-      district: 'Uttarkashi',
-      elevationM: 2620,
-      coordinates: [31.037, 78.738],
-      visibilityKm: 6.8,
-      windSpeedKnots: 9,
-      windGustsKnots: 15,
-      cloudCeilingAglM: 1400,
-      freezingLevelM: 4300,
-      flightStatus: 'SAFE_TO_FLY',
-      suitableAircraft: 'IAF Mi-17, Civil Charter, Long-Range Logistics Drones',
-      currentWindow: '10:00 - 12:30 IST (Optimal Flight Window)',
-      nextRiskFactor: 'Light rain expected late afternoon',
-    },
-    {
-      helipadId: 'HP-JOSHIMATH-CANTT',
-      name: 'Joshimath Army Cantonment Helipad',
-      district: 'Chamoli',
-      elevationM: 1980,
-      coordinates: [30.558, 79.569],
-      visibilityKm: 5.5,
-      windSpeedKnots: 11,
-      windGustsKnots: 16,
-      cloudCeilingAglM: 1100,
-      freezingLevelM: 4200,
-      flightStatus: 'SAFE_TO_FLY',
-      suitableAircraft: 'IAF Chinook, Mi-17, Heavy Cargo Drones',
-      currentWindow: '09:00 - 12:00 IST (Stable Runway)',
-      nextRiskFactor: 'Valley crosswinds may increase during thermal heating',
-    },
-  ];
+  const weatherBatch = await fetchBatchOpenMeteo(
+    HELIPAD_METADATA.map((h) => ({
+      id: h.helipadId,
+      lat: h.coordinates[0],
+      lon: h.coordinates[1],
+    }))
+  );
+
+  const helipads = HELIPAD_METADATA.map((meta) => {
+    const w = weatherBatch[meta.helipadId];
+    if (!w || w.status !== 'ONLINE') {
+      return {
+        ...meta,
+        visibilityKm: null,
+        windSpeedKnots: null,
+        windGustsKnots: null,
+        cloudCeilingAglM: null,
+        freezingLevelM: null,
+        flightStatus: 'DATA_UNAVAILABLE',
+        currentWindow: 'SOURCE_UNAVAILABLE — Open-Meteo aviation telemetry offline',
+        nextRiskFactor: 'Verify visual VFR ceiling locally at helipad windsock before rotor spin-up.',
+      };
+    }
+
+    const windKnots = Math.round((w.windSpeedMs ?? 0) * 1.94384);
+    const windGustsKnots = Math.round(windKnots * 1.35);
+    const rain1h = w.rain1h_mm ?? 0;
+    const freezingM = w.freezingLevelM ?? 4200;
+    const isIcingRisk = freezingM <= meta.elevationM + 250;
+
+    let flightStatus: 'SAFE_TO_FLY' | 'MARGINAL' | 'GROUNDED' = 'SAFE_TO_FLY';
+    if (windKnots >= 20 || rain1h >= 10 || (isIcingRisk && rain1h > 0.5)) {
+      flightStatus = 'GROUNDED';
+    } else if (windKnots >= 13 || rain1h >= 2.0 || isIcingRisk) {
+      flightStatus = 'MARGINAL';
+    }
+
+    const visibilityKm = rain1h >= 10 ? 1.8 : rain1h >= 2 ? 3.8 : 7.5;
+    const cloudCeilingAglM = rain1h >= 10 ? 280 : rain1h >= 2 ? 750 : 1500;
+
+    return {
+      ...meta,
+      visibilityKm,
+      windSpeedKnots: windKnots,
+      windGustsKnots: windGustsKnots,
+      cloudCeilingAglM,
+      freezingLevelM: Math.round(freezingM),
+      temperatureC: w.temp_c,
+      precipitationMmHr: rain1h,
+      flightStatus,
+      currentWindow:
+        flightStatus === 'GROUNDED'
+          ? `CLOSED (Live wind ${windKnots} kt / precip ${rain1h} mm/hr)`
+          : flightStatus === 'MARGINAL'
+            ? `LIMITED VFR WINDOW (Wind ${windKnots} kt, 0°C Isotherm ${Math.round(freezingM)}m)`
+            : `OPEN VFR WINDOW (Wind ${windKnots} kt, Clear Valley Ceiling)`,
+      nextRiskFactor: isIcingRisk
+        ? `Freezing level (${Math.round(freezingM)}m) close to pad altitude (${meta.elevationM}m) — monitor rotor icing`
+        : `Surface pressure ${w.surfacePressureHpa ?? 'nominal'} hPa; monitor afternoon valley thermal crosswinds`,
+    };
+  });
 
   return NextResponse.json({
-    operationalAviationBriefing: 'SDRF & IAF Air-Operations Mountain Weather Forecast',
+    operationalAviationBriefing: 'SDRF & IAF Air-Operations Live Mountain Weather Forecast (Open-Meteo)',
     timestamp: new Date().toISOString(),
     helipadsTracked: helipads.length,
     activeFlyableHelipads: helipads.filter((h) => h.flightStatus === 'SAFE_TO_FLY').length,

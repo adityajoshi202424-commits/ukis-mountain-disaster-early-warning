@@ -84,6 +84,10 @@ export function ZeroDataAlertModal({
   const alertText =
     locale === 'hi-IN'
       ? `🚨 [UKIS आपातकालीन चेतावनी - ${district}] अलकनंदा/मंदाकिनी बेसिन में भारी फ्लैश फ्लड! तत्काल ऊंचे स्थान (>150m) पर जाएं। नदी के किनारों से दूर हटें। (डाटा व ग्रिड बिजली बंद होने पर भी 3GPP रेडियो चैनल द्वारा प्रसारित)`
+      : locale === 'gbm-IN'
+      ? `🚨 [UKIS गढ़वळि आपातकालीन अलर्ट - ${district}] गाड़-गदेरा मा भारी बाढ़ी कु खतरा च! फौरन डांडू (>150m ऊँचाई) पर जांवा। (बिना इंटरनेट अर बिना बिजली के 3GPP रेडियो चैनल से प्रसारित)`
+      : locale === 'kfy-IN'
+      ? `🚨 [UKIS कुमाऊँनी आपातकालीन अलर्ट - ${district}] गाड़ मा बाढ़िक भारी खतरा छ! झटपट ऊंचा ठौर (>150m) म जाया। (बिना इंटरनेट अर बिजली के 3GPP रेडियो चैनल से प्रसारित)`
       : `🚨 [UKIS FLASH FLOOD EMERGENCY - ${district}] Extreme flash flood detected. EVACUATE immediately to high ground. 0 packet data required (3GPP TS 23.041 Broadcast Control Channel).`;
 
   return (
