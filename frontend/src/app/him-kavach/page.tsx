@@ -108,7 +108,8 @@ export default function HimKavachPlatformPage() {
     }
 
     let isMounted = true;
-    import('leaflet').then((L) => {
+    import('leaflet').then((mod) => {
+      const L = (mod as any).default || mod;
       if (!isMounted || !mapContainerRef.current) return;
 
       const defaultCenter: [number, number] = [30.45, 79.25];
@@ -127,6 +128,9 @@ export default function HimKavachPlatformPage() {
 
         mapInstanceRef.current = map;
         layerGroupRef.current = L.layerGroup().addTo(map);
+        setTimeout(() => {
+          if (mapInstanceRef.current) mapInstanceRef.current.invalidateSize();
+        }, 200);
       }
 
       const map = mapInstanceRef.current;

@@ -93,6 +93,17 @@ export interface DemoMapOverlay {
   evacRouteCoords: [number, number][];
 }
 
+export interface UserGeoRouteOverlay {
+  userLat: number;
+  userLon: number;
+  shelterLat: number;
+  shelterLon: number;
+  shelterName: string;
+  distanceKm: number;
+  district: string;
+  accuracyM?: number;
+}
+
 interface BhuvanGisMapProps {
   currentLocale?: 'en' | 'hi' | 'gb' | 'ku' | 'en-IN' | 'hi-IN' | 'gbm-IN' | 'kfy-IN';
   riskZones?: MapPolygonZone[];
@@ -102,6 +113,7 @@ interface BhuvanGisMapProps {
   selectedDistrict?: string;
   onSelectDistrict?: (district: string) => void;
   userLocation?: [number, number];
+  userGeoRoute?: UserGeoRouteOverlay | null;
   onSelectZone?: (zone: MapPolygonZone) => void;
   onSelectShelter?: (shelter: MapShelterPoint) => void;
   lowBandwidthMode?: boolean;
@@ -207,6 +219,7 @@ export const BhuvanGisMap: React.FC<BhuvanGisMapProps> = ({
   selectedDistrict = 'ALL',
   onSelectDistrict,
   userLocation = UTTARAKHAND_CENTER,
+  userGeoRoute = null,
   onSelectZone,
   onSelectShelter,
   lowBandwidthMode = false,
@@ -226,6 +239,66 @@ export const BhuvanGisMap: React.FC<BhuvanGisMapProps> = ({
   const overlayGroupRef = useRef<any>(null);
   const leafletLibRef = useRef<any>(null);
   const [mapLoaded, setMapLoaded] = useState(false);
+  const [localGeoRoute, setLocalGeoRoute] = useState<UserGeoRouteOverlay | null>(null);
+  const [locatingGps, setLocatingGps] = useState(false);
+  const [gpsStatusMsg, setGpsStatusMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (userGeoRoute !== undefined) {
+      setLocalGeoRoute(userGeoRoute);
+    }
+  }, [userGeoRoute]);
+
+  const activeGeoRoute = localGeoRoute;
+
+  const handleLocateMyGpsOnMap = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsStatusMsg('Browser GPS unavailable on this device.');
+      return;
+    }
+    setLocatingGps(true);
+    setGpsStatusMsg(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const uLat = pos.coords.latitude;
+        const uLon = pos.coords.longitude;
+        let bestStn = MOUNTAIN_STATIONS['UK-CHAMOLI-01'];
+        let bestKm = Infinity;
+        const toRad = (d: number) => (d * Math.PI) / 180;
+        for (const stn of Object.values(MOUNTAIN_STATIONS)) {
+          const sLat = stn.lat + 0.012;
+          const sLon = stn.lon + 0.012;
+          const dLat = toRad(sLat - uLat);
+          const dLon = toRad(sLon - uLon);
+          const a =
+            Math.sin(dLat / 2) ** 2 +
+            Math.cos(toRad(uLat)) * Math.cos(toRad(sLat)) * Math.sin(dLon / 2) ** 2;
+          const dist = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+          if (dist < bestKm) {
+            bestKm = dist;
+            bestStn = stn;
+          }
+        }
+        setLocalGeoRoute({
+          userLat: uLat,
+          userLon: uLon,
+          shelterLat: Number((bestStn.lat + 0.012).toFixed(4)),
+          shelterLon: Number((bestStn.lon + 0.012).toFixed(4)),
+          shelterName: bestStn.shelter.split('(')[0].trim(),
+          distanceKm: Math.round(bestKm * 10) / 10,
+          district: bestStn.district,
+          accuracyM: Math.round(pos.coords.accuracy || 50),
+        });
+        setGpsStatusMsg(`GPS Locked (${uLat.toFixed(3)}°N, ${uLon.toFixed(3)}°E)`);
+        setLocatingGps(false);
+      },
+      () => {
+        setGpsStatusMsg('Location permission denied. Allow GPS to plot your live pin.');
+        setLocatingGps(false);
+      },
+      { enableHighAccuracy: true, timeout: 6000 }
+    );
+  };
 
   const userLat = userLocation[0];
   const userLon = userLocation[1];
@@ -349,7 +422,8 @@ export const BhuvanGisMap: React.FC<BhuvanGisMapProps> = ({
     if (typeof window === 'undefined' || lowBandwidthMode) return;
     let isMounted = true;
 
-    import('leaflet').then((L) => {
+    import('leaflet').then((mod) => {
+      const L = (mod as any).default || mod;
       if (!isMounted || !mapContainerRef.current) return;
       if (mapInstanceRef.current) return;
 
@@ -382,6 +456,9 @@ export const BhuvanGisMap: React.FC<BhuvanGisMapProps> = ({
       }
 
       overlayGroupRef.current = L.layerGroup().addTo(map);
+      setTimeout(() => {
+        if (mapInstanceRef.current) mapInstanceRef.current.invalidateSize();
+      }, 200);
       setMapLoaded(true);
     });
 
@@ -414,6 +491,15 @@ export const BhuvanGisMap: React.FC<BhuvanGisMapProps> = ({
       return;
     }
 
+    if (activeGeoRoute) {
+      const bounds = L.latLngBounds([
+        [activeGeoRoute.userLat, activeGeoRoute.userLon],
+        [activeGeoRoute.shelterLat, activeGeoRoute.shelterLon],
+      ]);
+      map.fitBounds(bounds, { padding: [55, 55], maxZoom: 13, animate: true });
+      return;
+    }
+
     if (!selectedDistrict || selectedDistrict === 'ALL') {
       map.flyTo(UTTARAKHAND_CENTER, 8, { duration: 0.7 });
       return;
@@ -424,7 +510,7 @@ export const BhuvanGisMap: React.FC<BhuvanGisMapProps> = ({
     if (stn) {
       map.flyTo([stn.lat, stn.lon], 10, { duration: 0.7 });
     }
-  }, [mapLoaded, selectedDistrict, demoOverlay]);
+  }, [mapLoaded, selectedDistrict, demoOverlay, activeGeoRoute]);
 
   // 2. Render dynamic overlays (live basins, 13-district telemetry stations, shelters, + Investor Demo Drill overlay)
   useEffect(() => {
@@ -569,6 +655,71 @@ export const BhuvanGisMap: React.FC<BhuvanGisMapProps> = ({
       });
     });
 
+    // 2B. Live User Geolocation Marker + Direct Vector Route to Nearest Safe Shelter
+    if (activeGeoRoute) {
+      L.circle([activeGeoRoute.userLat, activeGeoRoute.userLon], {
+        radius: Math.max(150, Math.min(2500, activeGeoRoute.accuracyM || 300)),
+        color: '#0284C7',
+        fillColor: '#38BDF8',
+        fillOpacity: 0.2,
+        weight: 1.5,
+      }).addTo(overlayGroup);
+
+      L.polyline(
+        [
+          [activeGeoRoute.userLat, activeGeoRoute.userLon],
+          [activeGeoRoute.shelterLat, activeGeoRoute.shelterLon],
+        ],
+        {
+          color: '#059669',
+          weight: 4.5,
+          dashArray: '8, 6',
+          opacity: 0.95,
+        }
+      ).addTo(overlayGroup);
+
+      const userIcon = L.divIcon({
+        className: 'ukis-live-user-gps-pin',
+        html: `<div style="background:#0284C7;color:#fff;border:2px solid #E0F2FE;border-radius:999px;padding:3px 9px;font-size:10px;font-weight:900;white-space:nowrap;box-shadow:0 0 16px rgba(2,132,199,0.95);font-family:sans-serif;">📍 YOU ARE HERE (GPS)</div>`,
+        iconSize: [145, 24],
+        iconAnchor: [72, 12],
+      });
+
+      L.marker([activeGeoRoute.userLat, activeGeoRoute.userLon], { icon: userIcon })
+        .bindPopup(`
+          <div style="font-family:sans-serif;min-width:210px;padding:4px;">
+            <div style="font-weight:900;font-size:12px;color:#0369A1;">📍 YOUR LIVE GPS LOCATION</div>
+            <div style="font-size:11px;color:#334155;margin-top:4px;">
+              Lat/Lon: <strong>${escapeHtml(activeGeoRoute.userLat.toFixed(4))}°N, ${escapeHtml(activeGeoRoute.userLon.toFixed(4))}°E</strong><br/>
+              Nearest Safe Place: <strong>${escapeHtml(activeGeoRoute.shelterName)}</strong> (${escapeHtml(activeGeoRoute.distanceKm)} km)
+            </div>
+          </div>
+        `)
+        .addTo(overlayGroup);
+
+      const targetSafeIcon = L.divIcon({
+        className: 'ukis-nearest-safe-gps-pin',
+        html: `<div style="background:#059669;color:#ECFDF5;border:2px solid #A7F3D0;border-radius:999px;padding:3px 9px;font-size:10px;font-weight:900;white-space:nowrap;box-shadow:0 0 16px rgba(16,185,129,0.95);font-family:sans-serif;">🛡️ NEAREST SAFE SHELTER (${escapeHtml(activeGeoRoute.distanceKm)} km)</div>`,
+        iconSize: [215, 24],
+        iconAnchor: [107, 12],
+      });
+
+      L.marker([activeGeoRoute.shelterLat, activeGeoRoute.shelterLon], { icon: targetSafeIcon })
+        .bindPopup(`
+          <div style="font-family:sans-serif;min-width:210px;padding:4px;">
+            <div style="font-weight:900;font-size:12px;color:#047857;">🛡️ NEAREST SAFE HIGH-GROUND SHELTER</div>
+            <div style="font-weight:700;font-size:12px;color:#0F172A;">${escapeHtml(activeGeoRoute.shelterName)}</div>
+            <div style="font-size:11px;color:#334155;margin-top:4px;">
+              District: ${escapeHtml(activeGeoRoute.district)} &bull; Distance: <strong>${escapeHtml(activeGeoRoute.distanceKm)} km</strong>
+            </div>
+            <a href="https://www.google.com/maps/dir/?api=1&origin=${escapeHtml(activeGeoRoute.userLat)},${escapeHtml(activeGeoRoute.userLon)}&destination=${escapeHtml(activeGeoRoute.shelterLat)},${escapeHtml(activeGeoRoute.shelterLon)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:6px;background:#059669;color:#fff;text-decoration:none;font-size:10px;font-weight:800;padding:4px 8px;border-radius:4px;">
+              Open Google Maps Directions →
+            </a>
+          </div>
+        `)
+        .addTo(overlayGroup);
+    }
+
     // 3. INVESTOR DEMO DRILL OVERLAY (Clearly badged HISTORICAL REPLAY — never alters live telemetry)
     if (demoOverlay) {
       // Stage 1+: Calamity Origin Epicenter Rings + Pulsing Origin Marker
@@ -697,6 +848,7 @@ export const BhuvanGisMap: React.FC<BhuvanGisMapProps> = ({
     stationStates,
     selectedDistrict,
     demoOverlay,
+    activeGeoRoute,
     onSelectDistrict,
     onSelectZone,
     onSelectShelter,
@@ -735,20 +887,53 @@ export const BhuvanGisMap: React.FC<BhuvanGisMapProps> = ({
     <div className={`relative w-full ${heightClass} rounded-xl overflow-hidden border-2 ${demoOverlay ? 'border-red-500 ring-2 ring-red-500/40' : 'border-slate-700'} bg-slate-950 shadow-xl`}>
       <div ref={mapContainerRef} className="w-full h-full z-0" />
 
-      <div className="absolute top-3 left-12 z-10 flex flex-wrap gap-2 pointer-events-none">
-        <div className="bg-slate-900/90 backdrop-blur-md border border-slate-700 px-3 py-1 rounded-lg text-xs font-bold text-white shadow-lg">
-          ISRO Bhuvan WMS + Uttarakhand 13-District Grid
+      <div className="absolute top-3 left-12 right-3 z-10 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <div className="flex flex-wrap gap-2">
+          <div className="bg-slate-900/90 backdrop-blur-md border border-slate-700 px-3 py-1 rounded-lg text-xs font-bold text-white shadow-lg">
+            ISRO Bhuvan WMS + Uttarakhand 13-District Grid
+          </div>
+          {demoOverlay ? (
+            <div className="bg-red-700/95 border border-amber-300 px-3 py-1 rounded-lg text-xs font-mono font-bold text-white shadow-lg animate-pulse">
+              DRILL OVERLAY ACTIVE: {demoOverlay.origin.name} → Safe Shelter
+            </div>
+          ) : (
+            <div className="bg-slate-900/90 backdrop-blur-md border border-slate-700 px-3 py-1 rounded-lg text-xs font-mono text-emerald-400 shadow-lg">
+              {selectedDistrict !== 'ALL' ? `Focus: ${selectedDistrict}` : 'All 13 Districts Live'}
+            </div>
+          )}
         </div>
-        {demoOverlay ? (
-          <div className="bg-red-700/95 border border-amber-300 px-3 py-1 rounded-lg text-xs font-mono font-bold text-white shadow-lg animate-pulse">
-            DRILL OVERLAY ACTIVE: {demoOverlay.origin.name} → Safe Shelter
-          </div>
-        ) : (
-          <div className="bg-slate-900/90 backdrop-blur-md border border-slate-700 px-3 py-1 rounded-lg text-xs font-mono text-emerald-400 shadow-lg">
-            {selectedDistrict !== 'ALL' ? `Focus: ${selectedDistrict}` : 'All 13 Districts Live'}
-          </div>
-        )}
+
+        <div className="flex items-center gap-1.5 pointer-events-auto">
+          <button
+            type="button"
+            onClick={handleLocateMyGpsOnMap}
+            disabled={locatingGps}
+            className="bg-sky-600 hover:bg-sky-500 text-white border border-sky-300 px-3 py-1.5 rounded-lg text-xs font-bold shadow-lg transition disabled:opacity-60"
+            title="Pin my live GPS geolocation on the map and draw route to nearest safe shelter"
+          >
+            {locatingGps ? 'Locating GPS...' : '📍 Locate Me (Live GPS)'}
+          </button>
+          {activeGeoRoute && (
+            <button
+              type="button"
+              onClick={() => {
+                setLocalGeoRoute(null);
+                setGpsStatusMsg(null);
+              }}
+              className="bg-slate-900/90 hover:bg-slate-800 text-slate-200 border border-slate-600 px-2 py-1.5 rounded-lg text-xs font-bold shadow"
+              title="Clear GPS pin and evacuation route"
+            >
+              ✕
+            </button>
+          )}
+        </div>
       </div>
+
+      {gpsStatusMsg && (
+        <div className="absolute top-14 right-3 z-10 bg-slate-950/90 border border-sky-500/60 text-sky-200 px-2.5 py-1 rounded-md text-[11px] font-mono shadow-lg">
+          {gpsStatusMsg}
+        </div>
+      )}
 
       <div className="hidden sm:block absolute bottom-4 left-3 z-10 bg-slate-950/90 backdrop-blur-md border border-slate-800 p-3 rounded-lg text-xs text-white shadow-xl max-w-xs">
         <div className="font-bold text-[11px] text-slate-300 mb-1.5 uppercase tracking-wider">

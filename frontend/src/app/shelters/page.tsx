@@ -11,7 +11,7 @@ import { MarkSafeModal } from '@/components/citizen/MarkSafeModal';
 import { ReportHazardModal } from '@/components/citizen/ReportHazardModal';
 import { FamilyCheckInModal } from '@/components/citizen/FamilyCheckInModal';
 import { NearestSafeShelterFinder } from '@/components/citizen/NearestSafeShelterFinder';
-import type { DistrictMapState } from '@/components/gis/BhuvanGisMap';
+import type { DistrictMapState, UserGeoRouteOverlay } from '@/components/gis/BhuvanGisMap';
 import { useLanguage } from '@/context/LanguageContext';
 import { Building2, MapPin, PhoneCall, Filter } from 'lucide-react';
 import { UTTARAKHAND_DISTRICTS, UttarakhandDistrict } from '@/types/shared_cap';
@@ -171,6 +171,7 @@ export default function SheltersPage() {
   const [selectedDistrict, setSelectedDistrict] = useState<string>('ALL');
   const [liveOverrides, setLiveOverrides] = useState<Record<string, { occupancy: number; capacity: number; is_live: boolean }>>({});
   const [districtStates, setDistrictStates] = useState<Record<string, DistrictMapState>>({});
+  const [userGeoRoute, setUserGeoRoute] = useState<UserGeoRouteOverlay | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -273,7 +274,10 @@ export default function SheltersPage() {
         </div>
 
         {/* GPS Nearest High-Ground Shelter Compass */}
-        <NearestSafeShelterFinder selectedDistrict={selectedDistrict} />
+        <NearestSafeShelterFinder
+          selectedDistrict={selectedDistrict}
+          onLocationFound={(route) => setUserGeoRoute(route)}
+        />
 
         {/* Interactive GIS Map (Hidden in Low-Bandwidth Mode) */}
         {!lowBandwidth && (
@@ -288,6 +292,7 @@ export default function SheltersPage() {
               selectedDistrict={selectedDistrict}
               onSelectDistrict={setSelectedDistrict}
               heightClass="h-[420px]"
+              userGeoRoute={userGeoRoute}
             />
           </div>
         )}

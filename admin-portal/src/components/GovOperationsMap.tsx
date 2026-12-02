@@ -126,7 +126,8 @@ export function GovOperationsMap({
     if (typeof window === 'undefined') return;
     let mounted = true;
 
-    import('leaflet').then((L) => {
+    import('leaflet').then((mod) => {
+      const L = (mod as any).default || mod;
       if (!mounted || !containerRef.current || mapRef.current) return;
       leafletRef.current = L;
 
@@ -159,6 +160,9 @@ export function GovOperationsMap({
       } catch {}
 
       overlayRef.current = L.layerGroup().addTo(map);
+      setTimeout(() => {
+        if (mapRef.current) mapRef.current.invalidateSize();
+      }, 200);
       setMapReady(true);
     });
 

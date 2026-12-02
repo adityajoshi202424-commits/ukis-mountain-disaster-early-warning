@@ -5,6 +5,8 @@ import { Compass, ExternalLink, MapPin, Navigation, PhoneCall, ShieldCheck } fro
 import { MOUNTAIN_STATIONS, type MountainStation } from '@/lib/mountain_stations';
 import { useLanguage } from '@/context/LanguageContext';
 
+import type { UserGeoRouteOverlay } from '@/components/gis/BhuvanGisMap';
+
 interface NearestMatch {
   stationId: string;
   station: MountainStation;
@@ -59,9 +61,13 @@ function findNearestStation(lat: number, lon: number, sourceLabel: string): Near
 
 interface NearestSafeShelterFinderProps {
   selectedDistrict?: string;
+  onLocationFound?: (geoRoute: UserGeoRouteOverlay) => void;
 }
 
-export function NearestSafeShelterFinder({ selectedDistrict = 'ALL' }: NearestSafeShelterFinderProps) {
+export function NearestSafeShelterFinder({
+  selectedDistrict = 'ALL',
+  onLocationFound,
+}: NearestSafeShelterFinderProps) {
   const { locale, translateDistrict } = useLanguage();
   const [locating, setLocating] = useState(false);
   const [nearest, setNearest] = useState<NearestMatch | null>(null);
@@ -79,7 +85,17 @@ export function NearestSafeShelterFinder({ selectedDistrict = 'ALL' }: NearestSa
             )
           : MOUNTAIN_STATIONS['UK-CHAMOLI-01'];
       const ref = districtStation || MOUNTAIN_STATIONS['UK-CHAMOLI-01'];
-      setNearest(findNearestStation(ref.lat, ref.lon, `${ref.district} District Reference (${reason})`));
+      const match = findNearestStation(ref.lat, ref.lon, `${ref.district} District Reference (${reason})`);
+      setNearest(match);
+      onLocationFound?.({
+        userLat: ref.lat,
+        userLon: ref.lon,
+        shelterLat: match.shelterLat,
+        shelterLon: match.shelterLon,
+        shelterName: match.shelterName,
+        distanceKm: match.distanceKm,
+        district: match.station.district,
+      });
       setGeoNote(reason);
       setLocating(false);
     };
@@ -94,16 +110,25 @@ export function NearestSafeShelterFinder({ selectedDistrict = 'ALL' }: NearestSa
         const { latitude, longitude } = pos.coords;
         const inUttarakhand =
           latitude >= 28.5 && latitude <= 31.6 && longitude >= 77.3 && longitude <= 81.2;
-        if (inUttarakhand) {
-          setNearest(findNearestStation(latitude, longitude, `Live GPS (${latitude.toFixed(3)}°N, ${longitude.toFixed(3)}°E)`));
-        } else {
-          setNearest(
-            findNearestStation(
-              latitude,
-              longitude,
-              `Live GPS (${latitude.toFixed(2)}°N, ${longitude.toFixed(2)}°E — nearest Uttarakhand border shelter)`
-            )
-          );
+        const match = findNearestStation(
+          latitude,
+          longitude,
+          inUttarakhand
+            ? `Live GPS (${latitude.toFixed(3)}°N, ${longitude.toFixed(3)}°E)`
+            : `Live GPS (${latitude.toFixed(2)}°N, ${longitude.toFixed(2)}°E — nearest Uttarakhand border shelter)`
+        );
+        setNearest(match);
+        onLocationFound?.({
+          userLat: latitude,
+          userLon: longitude,
+          shelterLat: match.shelterLat,
+          shelterLon: match.shelterLon,
+          shelterName: match.shelterName,
+          distanceKm: match.distanceKm,
+          district: match.station.district,
+          accuracyM: Math.round(pos.coords.accuracy || 100),
+        });
+        if (!inUttarakhand) {
           setGeoNote('Your current GPS is outside Uttarakhand; showing the closest Uttarakhand border safe shelter.');
         }
         setLocating(false);

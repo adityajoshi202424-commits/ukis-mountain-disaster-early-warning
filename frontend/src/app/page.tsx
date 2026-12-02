@@ -16,7 +16,7 @@ import { SmsAndPushAlertBanner } from '@/components/citizen/SmsAndPushAlertBanne
 import { NearestSafeShelterFinder } from '@/components/citizen/NearestSafeShelterFinder';
 import { ZeroDataAlertModal } from '@/components/common/ZeroDataAlertModal';
 import { InvestorDemoRunner } from '@/components/demo/InvestorDemoRunner';
-import type { DemoMapOverlay, DistrictMapState } from '@/components/gis/BhuvanGisMap';
+import type { DemoMapOverlay, DistrictMapState, UserGeoRouteOverlay } from '@/components/gis/BhuvanGisMap';
 import { CapAlertItem, UttarakhandDistrict, UTTARAKHAND_DISTRICTS } from '@/types/shared_cap';
 import {
   AlertTriangle,
@@ -72,7 +72,9 @@ export default function ActiveAlertsLandingPage() {
   // Explicit Investor Demo Run (Live Drill Replay) — strictly separate from real live telemetry
   const [demoActive, setDemoActive] = useState(false);
   const [demoMapOverlay, setDemoMapOverlay] = useState<DemoMapOverlay | null>(null);
+  const [userGeoRoute, setUserGeoRoute] = useState<UserGeoRouteOverlay | null>(null);
   const demoAnchorRef = useRef<HTMLDivElement>(null);
+  const mapSectionRef = useRef<HTMLElement>(null);
 
   const fetchAlerts = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -337,7 +339,10 @@ export default function ActiveAlertsLandingPage() {
         )}
 
         {/* State-Wide 13-District Command GIS Map & Char Dham Corridors */}
-        <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-sm space-y-4">
+        <section
+          ref={mapSectionRef}
+          className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-sm space-y-4"
+        >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-sm sm:text-base font-extrabold text-slate-900 flex items-center gap-2">
@@ -419,6 +424,7 @@ export default function ActiveAlertsLandingPage() {
             lowBandwidthMode={lowBandwidth}
             heightClass="h-[440px]"
             demoOverlay={demoMapOverlay}
+            userGeoRoute={userGeoRoute}
           />
 
           {/* Char Dham & Border Transit Corridors Strip */}
@@ -456,7 +462,13 @@ export default function ActiveAlertsLandingPage() {
         </section>
 
         {/* GPS Nearest High-Ground Safe Shelter Finder */}
-        <NearestSafeShelterFinder selectedDistrict={selectedDistrict} />
+        <NearestSafeShelterFinder
+          selectedDistrict={selectedDistrict}
+          onLocationFound={(route) => {
+            setUserGeoRoute(route);
+            mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }}
+        />
 
         {/* Citizen Direct SMS & Web Push Opt-In */}
         <SmsAndPushAlertBanner defaultDistrict={selectedDistrict} />

@@ -252,7 +252,8 @@ export default function GeospatialIntelligencePage() {
         .replace(/"/g, '&quot;');
 
     let isMounted = true;
-    import('leaflet').then((L) => {
+    import('leaflet').then((mod) => {
+      const L = (mod as any).default || mod;
       if (!isMounted || !mapContainerRef.current) return;
 
       const stationCoords: [number, number] = [riskData.station.lat, riskData.station.lon];
@@ -271,6 +272,9 @@ export default function GeospatialIntelligencePage() {
 
         mapInstanceRef.current = map;
         layerGroupRef.current = L.layerGroup().addTo(map);
+        setTimeout(() => {
+          if (mapInstanceRef.current) mapInstanceRef.current.invalidateSize();
+        }, 200);
       } else {
         mapInstanceRef.current.setView(stationCoords, 11);
       }
