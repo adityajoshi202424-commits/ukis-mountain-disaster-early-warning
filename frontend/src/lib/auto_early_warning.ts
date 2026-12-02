@@ -80,6 +80,8 @@ export interface AutoScanResult {
     distanceKm: number;
     depthKm: number;
     time: string;
+    latitude: number;
+    longitude: number;
   } | null;
   config: ReturnType<typeof getOpsState>['autoDetectConfig'];
   evaluations: DistrictPrecursorEvaluation[];
@@ -424,6 +426,8 @@ export async function runEarlyWarningScan(options?: {
           distanceKm: seismicQuake.distanceKm,
           depthKm: seismicQuake.depthKm,
           time: seismicQuake.time,
+          latitude: seismicQuake.latitude,
+          longitude: seismicQuake.longitude,
         }
       : null,
     config: cfg,

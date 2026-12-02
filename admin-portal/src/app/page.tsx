@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
+import type { GovDrillFocus } from '@/components/GovOperationsMap';
 import {
   Activity,
   AlertOctagon,
@@ -26,6 +28,15 @@ import {
   Wind,
   XCircle,
 } from 'lucide-react';
+
+const GovOperationsMap = dynamic(() => import('@/components/GovOperationsMap'), {
+  ssr: false,
+  loading: () => (
+    <div className="w-full h-[450px] rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-400 font-mono text-xs">
+      Loading Uttarakhand 13-District Government Tactical GIS Map...
+    </div>
+  ),
+});
 
 const UTTARAKHAND_DISTRICTS = [
   'Chamoli',
@@ -101,6 +112,8 @@ export default function UttarakhandGovAdminPortal() {
   const [drillPhone, setDrillPhone] = useState('');
   const [runningDrill, setRunningDrill] = useState(false);
   const [drillResult, setDrillResult] = useState<any | null>(null);
+  const [mapSelectedDistrict, setMapSelectedDistrict] = useState<string>('ALL');
+  const [drillMapFocus, setDrillMapFocus] = useState<GovDrillFocus | null>(null);
 
   // Tab 2: Official CAP Issuance & Sensor Overrides
   const [capDistricts, setCapDistricts] = useState<string[]>(['Chamoli']);
@@ -355,7 +368,10 @@ export default function UttarakhandGovAdminPortal() {
   // Auto-load on tab switch + 60s background early-warning polling
   useEffect(() => {
     if (!token) return;
-    if (activeTab === 'autodetect') void loadEarlyDetection();
+    if (activeTab === 'autodetect') {
+      void loadEarlyDetection();
+      void loadShelters();
+    }
     if (activeTab === 'sms') void loadSubscribers();
     if (activeTab === 'authorities') void loadAuthorities();
     if (activeTab === 'reports') void loadReports();
@@ -447,6 +463,14 @@ export default function UttarakhandGovAdminPortal() {
       });
       const data = await res.json().catch(() => ({}));
       setDrillResult(data);
+      if (data?.drill_id) {
+        setDrillMapFocus({
+          district: data.district || drillDistrict,
+          hazardType: data.hazard_type || drillHazard,
+          drillId: data.drill_id,
+          safeShelter: data.safe_shelter || 'USDMA Designated High-Ground Shelter',
+        });
+      }
       void loadEarlyDetection();
     } finally {
       setRunningDrill(false);
@@ -866,6 +890,25 @@ export default function UttarakhandGovAdminPortal() {
                 ✓ {policyNotice}
               </div>
             )}
+
+            {/* Live Uttarakhand 13-District Government Tactical GIS Map */}
+            <GovOperationsMap
+              evaluations={evals}
+              shelters={shelters}
+              nearestQuake={scanData?.nearest_quake || null}
+              selectedDistrict={mapSelectedDistrict}
+              onSelectDistrict={(d) => {
+                setMapSelectedDistrict(d);
+                if (d !== 'ALL') {
+                  setDrillDistrict(d);
+                  setSmsDistrict(d);
+                  setCallDistrict(d);
+                }
+              }}
+              drillFocus={drillMapFocus}
+              onClearDrillFocus={() => setDrillMapFocus(null)}
+              heightClass="h-[450px]"
+            />
 
             {/* Policy Configuration + Authorized Pipeline Drill Split */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
