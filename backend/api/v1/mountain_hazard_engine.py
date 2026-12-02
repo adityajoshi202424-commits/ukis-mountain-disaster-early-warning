@@ -619,10 +619,12 @@ async def generate_emergency_bulletin(req: BulletinRequest):
     stn = REGION_CONFIG["key_stations"].get(req.station_id, REGION_CONFIG["key_stations"]["UK-CHAMOLI-01"])
     composite = await get_composite_mountain_hazard(stn["id"])
 
-    # CAP v1.2 XML Document Construction
+    # CAP v1.2 XML Document Construction (XML-escaped)
+    from xml.sax.saxutils import escape as xml_escape
+    _desc = composite.explainable_reasoning_en if req.target_lang == 'en' else composite.explainable_reasoning_hi
     cap_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
 <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
-  <identifier>USDMA-UKIS-P011-{stn['id']}-{int(datetime.now(timezone.utc).timestamp())}</identifier>
+  <identifier>{xml_escape(f"USDMA-UKIS-P011-{stn['id']}-{int(datetime.now(timezone.utc).timestamp())}")}</identifier>
   <sender>usdma.eoc@uk.gov.in</sender>
   <sent>{datetime.now(timezone.utc).isoformat()}</sent>
   <status>Actual</status>
@@ -636,13 +638,13 @@ async def generate_emergency_bulletin(req: BulletinRequest):
     <certainty>Observed</certainty>
     <eventCode>
       <valueName>UKIS-P011</valueName>
-      <value>{composite.primary_hazard}</value>
+      <value>{xml_escape(str(composite.primary_hazard))}</value>
     </eventCode>
-    <headline>{composite.station_name} - {composite.alert_level.value} Warning</headline>
-    <description>{composite.explainable_reasoning_en if req.target_lang == 'en' else composite.explainable_reasoning_hi}</description>
-    <instruction>{composite.actionable_directive_usdma}</instruction>
+    <headline>{xml_escape(f"{composite.station_name} - {composite.alert_level.value} Warning")}</headline>
+    <description>{xml_escape(str(_desc))}</description>
+    <instruction>{xml_escape(str(composite.actionable_directive_usdma))}</instruction>
     <area>
-      <areaDesc>{stn['district']} District, Uttarakhand</areaDesc>
+      <areaDesc>{xml_escape(f"{stn['district']} District, Uttarakhand")}</areaDesc>
       <circle>{stn['lat']},{stn['lon']},25.0</circle>
     </area>
   </info>

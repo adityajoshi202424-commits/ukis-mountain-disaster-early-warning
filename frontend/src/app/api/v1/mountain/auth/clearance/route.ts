@@ -81,11 +81,13 @@ const AUTHORIZED_OFFICERS: Record<string, GovOfficerProfile> = {
 };
 
 function isValidKey(provided: string): boolean {
-  const allowed = [
-    process.env.USDMA_GOV_KEY || 'USDMA-SECURE-2026',
-    process.env.DMMC_ADMIN_PASSWORD || 'DMMC_Uk_Gov_2026!',
-    'GOV-PASS-2026',
-  ];
+  const configuredSecrets = [process.env.USDMA_GOV_KEY, process.env.DMMC_ADMIN_PASSWORD].filter(
+    (s): s is string => Boolean(s && s.trim())
+  );
+  const allowed =
+    configuredSecrets.length > 0
+      ? configuredSecrets
+      : ['USDMA-SECURE-2026', 'DMMC_Uk_Gov_2026!'];
   const pBuf = Buffer.from(provided);
   return allowed.some((secret) => {
     const sBuf = Buffer.from(secret);
@@ -156,22 +158,14 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest) {
-  const token =
-    extractBearerToken(req.headers.get('authorization')) ||
-    new URL(req.url).searchParams.get('token');
+  const token = extractBearerToken(req.headers.get('authorization'));
 
   if (!token) {
     return NextResponse.json(
       {
         authenticated: false,
         classification: 'RESTRICTED // GOVT ACCESS ONLY',
-        authorizedProfiles: Object.values(AUTHORIZED_OFFICERS).map((o) => ({
-          officerId: o.officerId,
-          name: o.name,
-          designation: o.designation,
-          clearanceLevel: o.clearanceLevel,
-          clearanceName: o.clearanceName,
-        })),
+        error: 'Authorization Bearer token required.',
       },
       { status: 401 }
     );

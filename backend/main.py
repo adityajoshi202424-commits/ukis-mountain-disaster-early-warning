@@ -84,10 +84,9 @@ for origin in default_origins:
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
-    allow_origin_regex=r"^https://.*\.vercel\.app$",
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
 )
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -124,8 +123,8 @@ app.include_router(sih_ps192_engine.router, prefix="/api/v1")
 app.include_router(action_layer.router, prefix="/api/v1")
 app.include_router(android_gateway.router, prefix="/api/v1")
 app.include_router(sse_push_gateway.router, prefix="/api/v1")
-app.include_router(user_profile.router, prefix="/api/v1")
 app.include_router(user_and_ops_endpoints.router)
+app.include_router(user_profile.router, prefix="/api/v1")
 
 
 from pathlib import Path

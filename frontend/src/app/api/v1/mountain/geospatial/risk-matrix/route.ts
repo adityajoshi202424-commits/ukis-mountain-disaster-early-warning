@@ -49,6 +49,8 @@ export async function GET(req: NextRequest) {
         distanceKm: seismic.nearestQuake.distanceKm,
         depthKm: seismic.nearestQuake.depthKm,
         time: seismic.nearestQuake.time,
+        latitude: seismic.nearestQuake.latitude,
+        longitude: seismic.nearestQuake.longitude,
       }
     : null;
 

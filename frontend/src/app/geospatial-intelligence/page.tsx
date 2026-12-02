@@ -233,9 +233,23 @@ export default function GeospatialIntelligencePage() {
     }
   }, [fetchRiskData, officerSession]);
 
-  // Leaflet Map Initialization & Dynamic Updating
+  // Leaflet Map Initialization & Dynamic Updating (clean teardown across auth session switches)
   useEffect(() => {
-    if (!officerSession || !riskData || typeof window === 'undefined') return;
+    if (!officerSession || !riskData || typeof window === 'undefined') {
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove();
+        mapInstanceRef.current = null;
+        layerGroupRef.current = null;
+      }
+      return;
+    }
+
+    const esc = (s: unknown) =>
+      String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
 
     let isMounted = true;
     import('leaflet').then((L) => {
@@ -250,7 +264,6 @@ export default function GeospatialIntelligencePage() {
           zoomControl: true,
         });
 
-        // Defense CartoDB Dark Matter tiles
         L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
           attribution: '&copy; CartoDB &copy; OpenStreetMap &copy; ISRO Bhuvan',
           maxZoom: 18,
@@ -262,7 +275,6 @@ export default function GeospatialIntelligencePage() {
         mapInstanceRef.current.setView(stationCoords, 11);
       }
 
-      const map = mapInstanceRef.current;
       const layerGroup = layerGroupRef.current;
       layerGroup.clearLayers();
 
@@ -277,13 +289,13 @@ export default function GeospatialIntelligencePage() {
       L.marker(stationCoords, { icon: stationIcon })
         .bindPopup(`
           <div style="font-family: sans-serif; font-size: 12px; color: #1e293b; padding: 4px;">
-            <strong style="color: #1e3a8a; font-size: 13px;">${riskData.station.name}</strong><br/>
-            <strong>District:</strong> ${riskData.station.district}<br/>
-            <strong>Elevation:</strong> ${riskData.station.elev}m (Slope: ${riskData.station.slope}°)<br/>
-            <strong>Basin:</strong> ${riskData.station.riverBasin}<br/>
-            <strong>Current Temp:</strong> ${riskData.liveTelemetry.temperatureC}°C<br/>
-            <strong>Rain (1h/24h):</strong> ${riskData.liveTelemetry.rainfall1hMm}mm / ${riskData.liveTelemetry.rainfall24hMm}mm<br/>
-            <strong>GloFAS River Discharge:</strong> ${riskData.liveTelemetry.riverDischargeM3s} m³/s
+            <strong style="color: #1e3a8a; font-size: 13px;">${esc(riskData.station.name)}</strong><br/>
+            <strong>District:</strong> ${esc(riskData.station.district)}<br/>
+            <strong>Elevation:</strong> ${esc(riskData.station.elev)}m (Slope: ${esc(riskData.station.slope)}°)<br/>
+            <strong>Basin:</strong> ${esc(riskData.station.riverBasin)}<br/>
+            <strong>Current Temp:</strong> ${esc(riskData.liveTelemetry.temperatureC)}°C<br/>
+            <strong>Rain (1h/24h):</strong> ${esc(riskData.liveTelemetry.rainfall1hMm)}mm / ${esc(riskData.liveTelemetry.rainfall24hMm)}mm<br/>
+            <strong>GloFAS River Discharge:</strong> ${esc(riskData.liveTelemetry.riverDischargeM3s)} m³/s
           </div>
         `)
         .addTo(layerGroup);
@@ -408,27 +420,30 @@ export default function GeospatialIntelligencePage() {
         });
       }
 
-      // 6. Nearest Live Earthquake epicenter
+      // 6. Nearest Live Earthquake epicenter (uses authentic USGS coordinates)
       if (activeLayers.earthquake && riskData.liveTelemetry?.nearestEarthquake) {
         const q = riskData.liveTelemetry.nearestEarthquake;
-        const qCoords: [number, number] = [stationCoords[0] + 0.15, stationCoords[1] - 0.2];
-        const quakeIcon = L.divIcon({
-          className: 'quake-marker',
-          html: `<div style="background-color: #8B5CF6; width: 22px; height: 22px; border-radius: 50%; border: 2px solid white; display: flex; align-items: center; justify-content: center; color: white; font-size: 11px; font-weight: bold; box-shadow: 0 0 10px #8B5CF6;">M${q.magnitude}</div>`,
-          iconSize: [22, 22],
-          iconAnchor: [11, 11],
-        });
-        L.marker(qCoords, { icon: quakeIcon })
-          .bindPopup(`
-            <div style="font-size: 11px;">
-              <strong>Live USGS Himalayan Tremor</strong><br/>
-              <strong>Magnitude:</strong> M ${q.magnitude}<br/>
-              <strong>Distance:</strong> ${q.distanceKm} km from station<br/>
-              <strong>Depth:</strong> ${q.depthKm} km<br/>
-              <strong>Location:</strong> ${q.place}
-            </div>
-          `)
-          .addTo(layerGroup);
+        const hasTrueCoords = typeof q.latitude === 'number' && typeof q.longitude === 'number';
+        if (hasTrueCoords) {
+          const qCoords: [number, number] = [q.latitude, q.longitude];
+          const quakeIcon = L.divIcon({
+            className: 'quake-marker',
+            html: `<div style="background-color: #8B5CF6; width: 22px; height: 22px; border-radius: 50%; border: 2px solid white; display: flex; align-items: center; justify-content: center; color: white; font-size: 11px; font-weight: bold; box-shadow: 0 0 10px #8B5CF6;">M${esc(q.magnitude)}</div>`,
+            iconSize: [22, 22],
+            iconAnchor: [11, 11],
+          });
+          L.marker(qCoords, { icon: quakeIcon })
+            .bindPopup(`
+              <div style="font-size: 11px;">
+                <strong>Live USGS Himalayan Tremor</strong><br/>
+                <strong>Magnitude:</strong> M ${esc(q.magnitude)}<br/>
+                <strong>Distance:</strong> ${esc(q.distanceKm)} km from station<br/>
+                <strong>Depth:</strong> ${esc(q.depthKm)} km<br/>
+                <strong>Location:</strong> ${esc(q.place)}
+              </div>
+            `)
+            .addTo(layerGroup);
+        }
       }
     });
 
@@ -755,7 +770,9 @@ export default function GeospatialIntelligencePage() {
               <div className="mt-4 pt-4 border-t border-slate-800">
                 <div className="flex items-center justify-between text-xs font-mono text-slate-400 mb-1">
                   <span>Downstream Wave Velocity:</span>
-                  <strong className="text-cyan-400">{riskData.hydraulicsEngine.waveVelocityMs} m/s (~18 km/h)</strong>
+                  <strong className="text-cyan-400">
+                    {riskData.hydraulicsEngine.waveVelocityMs} m/s (~{Math.round(Number(riskData.hydraulicsEngine.waveVelocityMs || 0) * 3.6)} km/h)
+                  </strong>
                 </div>
                 <div className="flex items-center justify-between text-xs font-mono text-slate-400">
                   <span>Manning Roughness (n):</span>

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { MOUNTAIN_STATIONS } from '@/lib/mountain_stations';
 import {
   ShieldAlert,
   Radio,
@@ -363,11 +364,15 @@ export default function DmmcAdminOpsPortal() {
     setDispatchingCall(true);
     setCallResult(null);
     try {
+      const matchedStationId =
+        Object.entries(MOUNTAIN_STATIONS).find(
+          ([, s]) => s.district.toLowerCase() === callDistrict.toLowerCase()
+        )?.[0] || 'UK-CHAMOLI-01';
       const res = await fetch(`${API_BASE}/api/v1/alerts/call-authorities?mode=LIVE_PRODUCTION`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({
-          station_id: `UK-${callDistrict.toUpperCase()}-01`,
+          station_id: matchedStationId,
           district: callDistrict,
           hazard_type: 'FLASH_FLOOD_GLOF',
           severity: callSeverity,
@@ -378,10 +383,12 @@ export default function DmmcAdminOpsPortal() {
           recipient_override_phone: callOverridePhone || undefined,
         }),
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        const data = await res.json();
         setCallResult(data);
         fetchAuthorities();
+      } else {
+        setCallResult({ status: 'ERROR', detail: data.detail || `Dispatch failed (${res.status})` });
       }
     } catch (err) {
       console.error('Failed to dispatch authority calls', err);
@@ -397,7 +404,7 @@ export default function DmmcAdminOpsPortal() {
     try {
       const res = await fetch(`${API_BASE}/api/v1/alerts/send-live-sms`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({
           recipient_phone: smsPhone,
           district: smsDistrict,
@@ -407,12 +414,11 @@ export default function DmmcAdminOpsPortal() {
           custom_notes: smsCustomNotes || undefined,
         }),
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        const data = await res.json();
         setSmsResult(data);
       } else {
-        const err = await res.json();
-        setSmsResult({ error: err.detail || 'Failed to dispatch live SMS' });
+        setSmsResult({ error: data.detail || data.message || `Failed to dispatch live SMS (${res.status})` });
       }
     } catch (err: any) {
       setSmsResult({ error: err.message || 'Network error' });
@@ -1922,34 +1928,48 @@ export default function DmmcAdminOpsPortal() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 font-mono">
-                    {authorityCallLogs.map((log: any) => (
-                      <tr key={log.call_id} className="hover:bg-slate-50">
-                        <td className="py-2.5 px-3 text-slate-700 font-bold">{log.call_id}</td>
+                    {authorityCallLogs.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="py-6 px-3 text-center text-slate-500 font-sans">
+                          No outbound authority escalation calls dispatched in this session (zero fabricated CDRs).
+                        </td>
+                      </tr>
+                    ) : authorityCallLogs.map((log: any) => {
+                      const statusText = String(log.call_status || log.status || 'LOGGED');
+                      const isConnected =
+                        statusText.includes('CONNECTED') ||
+                        statusText.includes('ACKNOWLEDGED') ||
+                        statusText.includes('DELIVERED') ||
+                        statusText.includes('COMPLETED');
+                      return (
+                      <tr key={log.call_id || log.dispatched_at} className="hover:bg-slate-50">
+                        <td className="py-2.5 px-3 text-slate-700 font-bold">{log.call_id || 'CALL'}</td>
                         <td className="py-2.5 px-3 text-slate-500 font-sans">
-                          {new Date(log.dispatched_at).toLocaleString('en-IN')}
+                          {new Date(log.dispatched_at || log.timestamp || Date.now()).toLocaleString('en-IN')}
                         </td>
                         <td className="py-2.5 px-3 text-slate-900 font-sans font-semibold">
-                          {log.officer_name} ({log.agency})
+                          {log.officer_name || log.recipient_name || 'Authority Officer'} ({log.agency || log.designation || 'SEOC'})
                         </td>
-                        <td className="py-2.5 px-3 text-slate-700">{log.target_phone}</td>
-                        <td className="py-2.5 px-3 font-bold text-red-600">{log.severity_tier}</td>
-                        <td className="py-2.5 px-3 text-slate-600">{log.call_channel}</td>
+                        <td className="py-2.5 px-3 text-slate-700">{log.target_phone || log.phone_number || '1077'}</td>
+                        <td className="py-2.5 px-3 font-bold text-red-600">{log.severity_tier || 'CRITICAL'}</td>
+                        <td className="py-2.5 px-3 text-slate-600">{log.call_channel || 'IVR'}</td>
                         <td className="py-2.5 px-3">
                           <span
                             className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              log.call_status.includes('CONNECTED') || log.call_status.includes('ACKNOWLEDGED') || log.call_status.includes('DELIVERED')
+                              isConnected
                                 ? 'bg-emerald-50 border border-emerald-300 text-emerald-800'
-                                : 'bg-red-50 border border-red-300 text-red-800'
+                                : 'bg-amber-50 border border-amber-300 text-amber-900'
                             }`}
                           >
-                            {log.call_status}
+                            {statusText}
                           </span>
                         </td>
                         <td className="py-2.5 px-3 text-emerald-700 font-bold">
                           {log.acknowledgment_dtmf ? `Digit [${log.acknowledgment_dtmf}] Verified` : 'Pending'}
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

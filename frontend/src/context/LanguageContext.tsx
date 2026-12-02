@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, ReactNode } from 'react';
 import { DmmcLocale, DMMC_LOCALIZATIONS, LocalizationBundle } from '@/lib/dmmc_localization';
 import { CapAlertItem } from '@/types/shared_cap';
 
@@ -26,18 +26,29 @@ const LanguageContext = createContext<LanguageContextType | undefined>(undefined
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<DmmcLocale>('en-IN');
-  const [mounted, setMounted] = useState(false);
   const [fontSize, setFontSizeState] = useState<'normal' | 'large' | 'larger'>('normal');
   const [highContrast, setHighContrastState] = useState(false);
 
-  // Read saved language preference from localStorage on mount
+  // Restore saved preferences on mount
   useEffect(() => {
-    setMounted(true);
     const saved = localStorage.getItem('dmmc_selected_locale') as DmmcLocale | null;
     if (saved && DMMC_LOCALIZATIONS[saved]) {
       setLocaleState(saved);
     }
+    const savedFont = localStorage.getItem('dmmc_font_size') as 'normal' | 'large' | 'larger' | null;
+    if (savedFont === 'normal' || savedFont === 'large' || savedFont === 'larger') {
+      setFontSizeState(savedFont);
+    }
+    if (localStorage.getItem('dmmc_high_contrast') === 'true') {
+      setHighContrastState(true);
+    }
   }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    document.documentElement.lang =
+      locale === 'hi-IN' ? 'hi' : locale === 'gbm-IN' ? 'hi' : locale === 'kfy-IN' ? 'hi' : 'en';
+  }, [locale]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -46,6 +57,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     } else {
       document.documentElement.classList.remove('contrast-more');
     }
+    localStorage.setItem('dmmc_high_contrast', String(highContrast));
   }, [highContrast]);
 
   useEffect(() => {
@@ -57,19 +69,19 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     } else {
       document.documentElement.style.fontSize = '';
     }
+    localStorage.setItem('dmmc_font_size', fontSize);
   }, [fontSize]);
 
-  const toggleHighContrast = () => setHighContrastState((prev) => !prev);
-  const setFontSize = (size: 'normal' | 'large' | 'larger') => setFontSizeState(size);
+  const toggleHighContrast = useCallback(() => setHighContrastState((prev) => !prev), []);
+  const setFontSize = useCallback((size: 'normal' | 'large' | 'larger') => setFontSizeState(size), []);
 
-  const setLocale = (newLocale: DmmcLocale) => {
+  const setLocale = useCallback((newLocale: DmmcLocale) => {
     setLocaleState(newLocale);
     if (typeof window !== 'undefined') {
       localStorage.setItem('dmmc_selected_locale', newLocale);
-      // Dispatch custom event so any non-React listeners or parallel components sync
       window.dispatchEvent(new Event('dmmc-locale-changed'));
     }
-  };
+  }, []);
 
   const t: LocalizationBundle = DMMC_LOCALIZATIONS[locale] || DMMC_LOCALIZATIONS['en-IN'];
 
@@ -229,20 +241,24 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     };
   };
 
+  const contextValue = useMemo(
+    () => ({
+      locale,
+      setLocale,
+      t,
+      translateDistrict,
+      translateAlert,
+      fontSize,
+      setFontSize,
+      highContrast,
+      toggleHighContrast,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [locale, fontSize, highContrast, setLocale, setFontSize, toggleHighContrast]
+  );
+
   return (
-    <LanguageContext.Provider
-      value={{
-        locale,
-        setLocale,
-        t,
-        translateDistrict,
-        translateAlert,
-        fontSize,
-        setFontSize,
-        highContrast,
-        toggleHighContrast,
-      }}
-    >
+    <LanguageContext.Provider value={contextValue}>
       {children}
     </LanguageContext.Provider>
   );

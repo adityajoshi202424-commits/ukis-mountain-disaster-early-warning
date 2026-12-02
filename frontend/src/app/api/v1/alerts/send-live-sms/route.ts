@@ -4,11 +4,18 @@ import {
   dispatchCarrierSms,
   normalizeIndianPhone,
 } from '@/lib/sms_carrier';
-import { appendAuditEntry, getOpsState, persistOpsState } from '@/lib/ops_store';
+import { appendAuditEntry, checkRateLimit, getOpsState, persistOpsState } from '@/lib/ops_store';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
+  const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'sms';
+  if (!checkRateLimit(`single-sms:${clientIp}`, 10, 60_000)) {
+    return NextResponse.json(
+      { status: 'RATE_LIMITED', message: 'SMS dispatch rate limit reached (max 10/min). Please retry shortly.' },
+      { status: 429 }
+    );
+  }
   try {
     const body = await req.json();
     const rawPhone = String(body.recipient_phone || '');
@@ -16,16 +23,19 @@ export async function POST(req: NextRequest) {
     const district = String(body.district || 'Chamoli');
     const lang = String(body.language || 'hi');
     const hazardLevel = String(body.hazard_level || 'CRITICAL');
-    const surge = Number(body.river_surge_m_hr || 1.65);
+    const parsedSurge = Number(body.river_surge_m_hr);
+    const surge = Number.isFinite(parsedSurge) ? parsedSurge : 1.65;
+    const isDemoDrill = Boolean(body.is_demo_drill);
     const customNote = String(body.custom_notes || '');
 
-    const alertText = buildVernacularSmsText({
+    const rawAlertText = buildVernacularSmsText({
       district,
       language: lang,
       hazardLevel,
       surgeRateMhr: surge,
       customNotes: customNote,
     });
+    const alertText = isDemoDrill ? `[UKIS DRILL — NOT AN ACTUAL EMERGENCY] ${rawAlertText}` : rawAlertText;
 
     const result = await dispatchCarrierSms(phone, alertText);
     const nativeUri = phone ? `sms:${phone}?body=${encodeURIComponent(alertText)}` : '';

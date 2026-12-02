@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { Volume2, VolumeX, AlertTriangle, Play, Square, BellRing } from 'lucide-react';
+import { Volume2, VolumeX, Play, Square } from 'lucide-react';
 
 interface EmergencySirenAudioProps {
   isTriggered: boolean;
@@ -11,10 +11,7 @@ interface EmergencySirenAudioProps {
 
 export default function EmergencySirenAudio({
   isTriggered,
-  alertLevel = 'RED',
-  locationName = 'Joshimath / Tapovan Sector',
 }: EmergencySirenAudioProps) {
-  const [isAudioUnlocked, setIsAudioUnlocked] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [manualTesting, setManualTesting] = useState(false);
@@ -23,71 +20,65 @@ export default function EmergencySirenAudio({
   const osc1Ref = useRef<OscillatorNode | null>(null);
   const osc2Ref = useRef<OscillatorNode | null>(null);
   const gainNodeRef = useRef<GainNode | null>(null);
-  const sweepIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const sweepIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Initialize or resume AudioContext
-  const getAudioContext = useCallback(() => {
-    if (!audioCtxRef.current) {
+  const stopOscillatorsOnly = useCallback(() => {
+    if (sweepIntervalRef.current) {
+      clearInterval(sweepIntervalRef.current);
+      sweepIntervalRef.current = null;
+    }
+    if (osc1Ref.current) {
+      try {
+        osc1Ref.current.stop();
+        osc1Ref.current.disconnect();
+      } catch {}
+      osc1Ref.current = null;
+    }
+    if (osc2Ref.current) {
+      try {
+        osc2Ref.current.stop();
+        osc2Ref.current.disconnect();
+      } catch {}
+      osc2Ref.current = null;
+    }
+    if (gainNodeRef.current) {
+      try {
+        gainNodeRef.current.disconnect();
+      } catch {}
+      gainNodeRef.current = null;
+    }
+    setIsPlaying(false);
+  }, []);
+
+  const getAudioContext = useCallback(async () => {
+    if (typeof window === 'undefined') return null;
+    if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return null;
       audioCtxRef.current = new AudioCtx();
     }
     if (audioCtxRef.current.state === 'suspended') {
-      audioCtxRef.current.resume();
+      await audioCtxRef.current.resume();
     }
     return audioCtxRef.current;
   }, []);
 
-  // Unlock AudioContext on the very first user interaction anywhere on the page
-  useEffect(() => {
-    const handleFirstInteraction = () => {
-      try {
-        const ctx = getAudioContext();
-        if (ctx && ctx.state === 'running') {
-          setIsAudioUnlocked(true);
-          window.removeEventListener('click', handleFirstInteraction);
-          window.removeEventListener('keydown', handleFirstInteraction);
-          window.removeEventListener('touchstart', handleFirstInteraction);
-        }
-      } catch (e) {
-        console.warn('Audio unlock error:', e);
-      }
-    };
-
-    window.addEventListener('click', handleFirstInteraction);
-    window.addEventListener('keydown', handleFirstInteraction);
-    window.addEventListener('touchstart', handleFirstInteraction);
-
-    return () => {
-      window.removeEventListener('click', handleFirstInteraction);
-      window.removeEventListener('keydown', handleFirstInteraction);
-      window.removeEventListener('touchstart', handleFirstInteraction);
-    };
-  }, [getAudioContext]);
-
-  // Authentic Civil Defence Dual-Tone Siren Synthesizer
-  const startSiren = useCallback(() => {
-    if (isMuted) return;
+  const startSiren = useCallback(async () => {
     try {
-      const ctx = getAudioContext();
+      const ctx = await getAudioContext();
       if (!ctx) return;
 
-      // Stop previous oscillators if already running
-      stopSiren();
+      stopOscillatorsOnly();
 
-      // Main siren oscillator
       const osc1 = ctx.createOscillator();
       const osc2 = ctx.createOscillator();
       const gain = ctx.createGain();
 
       osc1.type = 'sawtooth';
       osc2.type = 'sine';
-
-      // Base frequencies
-      osc1.frequency.setValueAtTime(800, ctx.currentTime);
-      osc2.frequency.setValueAtTime(805, ctx.currentTime); // Slight detune for urgency thickness
-
-      // Volume envelope
-      gain.gain.setValueAtTime(0.12, ctx.currentTime);
+      osc1.frequency.setValueAtTime(853, ctx.currentTime);
+      osc2.frequency.setValueAtTime(960, ctx.currentTime);
+      gain.gain.setValueAtTime(0.1, ctx.currentTime);
 
       osc1.connect(gain);
       osc2.connect(gain);
@@ -101,61 +92,45 @@ export default function EmergencySirenAudio({
       gainNodeRef.current = gain;
       setIsPlaying(true);
 
-      // Modulate frequency: Wailing siren sweep between 750Hz and 1150Hz
       let sweepHigh = true;
       sweepIntervalRef.current = setInterval(() => {
         if (!osc1Ref.current || !osc2Ref.current || !audioCtxRef.current) return;
         const now = audioCtxRef.current.currentTime;
-        const target = sweepHigh ? 1150 : 750;
+        const target = sweepHigh ? 1150 : 760;
         osc1Ref.current.frequency.exponentialRampToValueAtTime(target, now + 0.4);
-        osc2Ref.current.frequency.exponentialRampToValueAtTime(target + 5, now + 0.4);
+        osc2Ref.current.frequency.exponentialRampToValueAtTime(target + 107, now + 0.4);
         sweepHigh = !sweepHigh;
       }, 450);
     } catch (err) {
       console.warn('Audio playback error:', err);
     }
-  }, [getAudioContext, isMuted]);
+  }, [getAudioContext, stopOscillatorsOnly]);
 
-  const stopSiren = useCallback(() => {
-    if (sweepIntervalRef.current) {
-      clearInterval(sweepIntervalRef.current);
-      sweepIntervalRef.current = null;
-    }
-    if (osc1Ref.current) {
-      try {
-        osc1Ref.current.stop();
-        osc1Ref.current.disconnect();
-      } catch (e) {}
-      osc1Ref.current = null;
-    }
-    if (osc2Ref.current) {
-      try {
-        osc2Ref.current.stop();
-        osc2Ref.current.disconnect();
-      } catch (e) {}
-      osc2Ref.current = null;
-    }
-    setIsPlaying(false);
-    setManualTesting(false);
-  }, []);
-
-  // Trigger siren automatically when warning is active or in manual test mode
   useEffect(() => {
     if ((isTriggered || manualTesting) && !isMuted) {
-      startSiren();
+      void startSiren();
     } else {
-      stopSiren();
+      stopOscillatorsOnly();
     }
     return () => {
-      stopSiren();
+      stopOscillatorsOnly();
     };
-  }, [isTriggered, manualTesting, isMuted, startSiren, stopSiren]);
+  }, [isTriggered, manualTesting, isMuted, startSiren, stopOscillatorsOnly]);
+
+  useEffect(() => {
+    return () => {
+      stopOscillatorsOnly();
+      if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+        void audioCtxRef.current.close().catch(() => {});
+      }
+      audioCtxRef.current = null;
+    };
+  }, [stopOscillatorsOnly]);
 
   const toggleManualTest = () => {
-    const ctx = getAudioContext();
-    setIsAudioUnlocked(true);
     if (isPlaying || manualTesting) {
-      stopSiren();
+      setManualTesting(false);
+      stopOscillatorsOnly();
     } else {
       setIsMuted(false);
       setManualTesting(true);
@@ -164,7 +139,6 @@ export default function EmergencySirenAudio({
 
   return (
     <div className="fixed bottom-12 right-6 z-50 flex items-center gap-3 bg-slate-900/95 border border-sky-500/30 px-3.5 py-2.5 rounded-xl shadow-2xl backdrop-blur-2xl">
-      {/* Visual Siren Status Indicator */}
       <div className="flex items-center gap-2">
         <span className="relative flex h-3 w-3">
           {isPlaying && (
@@ -178,7 +152,7 @@ export default function EmergencySirenAudio({
         </span>
         <div className="flex flex-col">
           <span className="text-[10px] font-mono font-bold text-slate-200 uppercase tracking-wide">
-            {isPlaying ? '🚨 SIREN TRANSMITTING' : '🔊 EMERGENCY AUDIO'}
+            {isPlaying ? 'SIREN TRANSMITTING' : 'EMERGENCY AUDIO'}
           </span>
           <span className="text-[9px] font-mono text-slate-400">
             {isPlaying ? 'Civil Defence Audio Alarm' : 'Auto-triggers on flood breach'}
@@ -186,8 +160,8 @@ export default function EmergencySirenAudio({
         </div>
       </div>
 
-      {/* Manual Test / Stop Siren Button */}
       <button
+        type="button"
         onClick={toggleManualTest}
         className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[10px] font-mono font-bold transition-all ${
           isPlaying
@@ -209,23 +183,16 @@ export default function EmergencySirenAudio({
         )}
       </button>
 
-      {/* Mute Toggle Button */}
       <button
-        onClick={() => {
-          if (isMuted) {
-            setIsMuted(false);
-            if (isTriggered || manualTesting) startSiren();
-          } else {
-            setIsMuted(true);
-            stopSiren();
-          }
-        }}
+        type="button"
+        onClick={() => setIsMuted((prev) => !prev)}
         className={`p-1.5 rounded-lg border transition-colors ${
           isMuted
             ? 'bg-slate-800 border-slate-700 text-slate-500'
             : 'bg-slate-800/80 border-sky-500/30 text-sky-400 hover:text-sky-200'
         }`}
         title={isMuted ? 'Unmute Emergency Siren' : 'Mute Emergency Siren'}
+        aria-label={isMuted ? 'Unmute Emergency Siren' : 'Mute Emergency Siren'}
       >
         {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
       </button>

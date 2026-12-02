@@ -2,19 +2,17 @@ import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   appendAuditEntry,
-  extractBearerToken,
   getOpsState,
   persistOpsState,
-  verifyAuthToken,
+  requireAdminClaims,
 } from '@/lib/ops_store';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
-  const token = extractBearerToken(req.headers.get('authorization'));
-  const claims = verifyAuthToken(token);
+  const claims = requireAdminClaims(req.headers.get('authorization'));
   if (!claims) {
-    return NextResponse.json({ detail: 'Valid DMMC Bearer token required' }, { status: 401 });
+    return NextResponse.json({ detail: 'Valid DMMC Admin Bearer token required' }, { status: 401 });
   }
 
   try {
@@ -25,7 +23,7 @@ export async function POST(req: NextRequest) {
     const hazardType = String(body?.hazardType || 'FLASH_FLOOD_GLOF');
     const headline = String(body?.localized?.['en-IN']?.headline || body?.localized?.['hi-IN']?.headline || 'DMMC Manual CAP Alert');
     const instruction = String(body?.localized?.['en-IN']?.instruction || 'Evacuate high-risk river corridors.');
-    const adminUser = String(claims.sub || body?.sender || 'dmmc_admin');
+    const adminUser = claims.sub;
 
     const state = getOpsState();
     state.issuedAlerts.unshift({

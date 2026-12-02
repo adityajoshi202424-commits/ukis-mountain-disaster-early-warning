@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   appendAuditEntry,
-  extractBearerToken,
   getOpsState,
   persistOpsState,
-  verifyAuthToken,
+  requireAdminClaims,
 } from '@/lib/ops_store';
 
 export const dynamic = 'force-dynamic';
@@ -13,10 +12,9 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ reportId: string }> | { reportId: string } }
 ) {
-  const token = extractBearerToken(req.headers.get('authorization'));
-  const claims = verifyAuthToken(token);
+  const claims = requireAdminClaims(req.headers.get('authorization'));
   if (!claims) {
-    return NextResponse.json({ detail: 'Valid DMMC Bearer token required' }, { status: 401 });
+    return NextResponse.json({ detail: 'Valid DMMC Admin Bearer token required' }, { status: 401 });
   }
 
   try {
@@ -24,7 +22,7 @@ export async function POST(
     const { reportId } = resolvedParams;
     const body = await req.json();
     const action = String(body?.action || '').toUpperCase().trim();
-    const adminUser = String(body?.admin_user || claims.sub || 'dmmc_admin');
+    const adminUser = claims.sub;
     const notes = String(body?.notes || '').trim();
 
     if (!['APPROVE', 'REJECT', 'MERGE'].includes(action)) {

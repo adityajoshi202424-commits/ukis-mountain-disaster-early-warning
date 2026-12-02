@@ -144,18 +144,19 @@ async def broadcast_emergency_alert(payload: EmergencyBroadcastRequest):
 async def list_unified_active_alerts(
     district: Optional[str] = Query(None, description="Optional district filter"),
 ):
-    """Returns all currently active unified disaster alerts."""
+    """Returns all currently active unified disaster alerts, or an honest NORMAL monitoring status when quiet."""
     if not _active_alerts_store:
-        # Generate current live monitoring alert if none explicitly triggered
-        shelter, dist_km, direction = usdma_shelter_service.find_nearest_safety_hub(30.5526, 79.5632)
-        base_alert = payload_normalizer.normalize_from_hazard(
+        shelter, _dist_km, _direction = usdma_shelter_service.find_nearest_safety_hub(30.5526, 79.5632)
+        baseline_status = payload_normalizer.normalize_from_hazard(
             hazard_code="FLASH_FLOOD_GLOF",
             districts=["Chamoli", "Rudraprayag"],
-            source="NDMA_CAP_GATEWAY",
-            severity_override="ALERT",
+            source="SEOC_UTTARAKHAND_FEED",
+            severity_override="NORMAL",
+            custom_en_title="Uttarakhand 13-District Monitoring Nominal — No Active Flood Alert",
+            custom_en_instruction="Basins currently nominal under 24x7 monitoring. Helplines: 112 / 1070 / 1077.",
             nearest_shelter=shelter.model_dump(),
         )
-        return [base_alert]
+        return [baseline_status]
 
     if district:
         return [a for a in _active_alerts_store if any(d.lower() == district.lower() for d in a.localization.districts)]

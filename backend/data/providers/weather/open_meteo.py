@@ -214,6 +214,7 @@ class OpenMeteoProvider(DataProvider):
             "latitude": latitude,
             "longitude": longitude,
             "hourly": ",".join(HOURLY_VARIABLES),
+            "wind_speed_unit": "ms",
             "forecast_days": 7,
             "past_days": 2,  # Include recent past for accumulations
             "timezone": "UTC",

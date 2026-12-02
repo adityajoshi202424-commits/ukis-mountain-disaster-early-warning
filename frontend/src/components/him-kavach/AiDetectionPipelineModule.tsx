@@ -11,18 +11,14 @@ export function AiDetectionPipelineModule() {
   const [officerApproved, setOfficerApproved] = useState<boolean>(false);
   const [capXmlOpen, setCapXmlOpen] = useState<boolean>(false);
 
-  // 3-Minute (180s) Auto-Escalation Countdown
+  // 3-Minute (180s) Auto-Escalation Countdown (stable interval without 1s teardown churn)
   useEffect(() => {
-    let interval: any = null;
-    if (hitlTimerRunning && hitlTimerSeconds > 0 && !officerApproved) {
-      interval = setInterval(() => {
-        setHitlTimerSeconds((prev) => prev - 1);
-      }, 1000);
-    } else if (hitlTimerSeconds === 0 && !officerApproved) {
-      // Auto-escalated to sirens
-    }
+    if (!hitlTimerRunning || officerApproved) return;
+    const interval = setInterval(() => {
+      setHitlTimerSeconds((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
     return () => clearInterval(interval);
-  }, [hitlTimerRunning, hitlTimerSeconds, officerApproved]);
+  }, [hitlTimerRunning, officerApproved]);
 
   const resetTimer = () => {
     setHitlTimerSeconds(180);
@@ -72,7 +68,7 @@ export function AiDetectionPipelineModule() {
               </h3>
             </div>
             <p className="text-xs sm:text-sm text-slate-300 max-w-3xl leading-relaxed">
-              Step-by-step engineering pipeline demonstrating how the AI detects multi-hazard disasters, filters broken sensor false alarms via cross-validation, enforces a **3-Minute Human-in-the-Loop (HITL) Auto-Escalation Window**, and pushes standardized **OASIS CAP v1.2** XML packets across all channels.
+              Step-by-step engineering pipeline demonstrating how the AI detects multi-hazard disasters, filters broken sensor false alarms via cross-validation, enforces a <strong className="text-white">3-Minute Human-in-the-Loop (HITL) Auto-Escalation Window</strong>, and pushes standardized <strong className="text-white">OASIS CAP v1.2</strong> XML packets across all channels.
             </p>
           </div>
 

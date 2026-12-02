@@ -45,7 +45,7 @@ export function FailoverArchitectureModule() {
               </h3>
             </div>
             <p className="text-xs sm:text-sm text-slate-300 max-w-3xl leading-relaxed">
-              Designed for catastrophic Himalayan conditions when valley optical fiber severs and public traffic spikes 100x. Operates an **Active-Active Multi-Region Grid** between the **Uttarakhand State Data Centre (UKSDC ITDA Dehradun)** and **GI Cloud MeghRaj (NIC National Data Centre)** with automatic Patroni + etcd failover achieving an <strong className="text-emerald-400">RTO &lt; 10s</strong> and <strong className="text-emerald-400">RPO = 0</strong>.
+              Designed for catastrophic Himalayan conditions when valley optical fiber severs and public traffic spikes 100x. Operates an <strong className="text-white">Active-Active Multi-Region Grid</strong> between the <strong className="text-white">Uttarakhand State Data Centre (UKSDC ITDA Dehradun)</strong> and <strong className="text-white">GI Cloud MeghRaj (NIC National Data Centre)</strong> with automatic Patroni + etcd failover achieving an <strong className="text-emerald-400">RTO &lt; 10s</strong> and <strong className="text-emerald-400">RPO = 0</strong>.
             </p>
           </div>
 

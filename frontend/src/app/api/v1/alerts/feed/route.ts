@@ -5,6 +5,7 @@ import {
   fetchBatchOpenMeteo,
   fetchNearestHimalayanEarthquakes,
 } from '@/lib/live_telemetry';
+import { getOpsState } from '@/lib/ops_store';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,6 +32,7 @@ export interface DistrictStateSnapshot {
 }
 
 export async function GET() {
+  const t0 = Date.now();
   const now = new Date();
   const stationEntries = Object.entries(MOUNTAIN_STATIONS_MAP());
   const coords = stationEntries.map(([id, stn]) => ({
@@ -201,6 +203,37 @@ export async function GET() {
     });
   }
 
+  // Merge verified SEOC / DMMC manually issued CAP alerts so citizens see them immediately
+  const opsState = getOpsState();
+  for (const manual of opsState.issuedAlerts.slice(0, 15)) {
+    const manualDistricts = manual.district
+      .split(',')
+      .map((d) => d.trim())
+      .filter(Boolean);
+    generatedAlerts.unshift({
+      identifier: manual.id,
+      sender: 'usdma.seoc@uk.gov.in',
+      senderName: `SEOC Uttarakhand (${manual.issued_by})`,
+      sent: manual.issued_at,
+      status: 'Actual',
+      msgType: 'Alert',
+      scope: 'Public',
+      hazardType: manual.hazard_type || 'FLASH_FLOOD_GLOF',
+      severity: manual.severity || 'SEVERE',
+      urgency: manual.severity === 'CRITICAL' ? 'Immediate' : 'Expected',
+      certainty: 'Observed',
+      districts: manualDistricts.length > 0 ? manualDistricts : ['Chamoli'],
+      area: {
+        areaDesc: `${manual.district} Sector (Official DMMC SEOC Directive)`,
+      },
+      headline: manual.headline,
+      description: `Manually verified and issued by ${manual.issued_by} via USDMA Control Room.`,
+      instruction: manual.instruction,
+      effective: manual.issued_at,
+      expires: new Date(Date.parse(manual.issued_at) + 12 * 3600 * 1000).toISOString(),
+    });
+  }
+
   if (generatedAlerts.length === 0) {
     const chamoli = STATIONS['UK-CHAMOLI-01'];
     const cSnap = telemetrySnapshots['Chamoli'];
@@ -213,8 +246,8 @@ export async function GET() {
       status: 'Actual',
       msgType: 'Alert',
       scope: 'Public',
-      hazardType: 'FLASH_FLOOD_GLOF',
-      severity: 'ADVISORY',
+      hazardType: allOffline ? 'TELEMETRY_DEGRADED' : 'STATEWIDE_MONITORING_NOMINAL',
+      severity: allOffline ? 'ADVISORY' : 'NORMAL',
       urgency: 'Future',
       certainty: allOffline ? 'Unknown' : 'Observed',
       districts: Object.keys(telemetrySnapshots),
@@ -280,13 +313,24 @@ export async function GET() {
     },
   ];
 
+  const onlineWeatherCount = Object.values(weatherBatch).filter((w) => w.status === 'ONLINE').length;
+  const onlineGlofasCount = Object.values(glofasBatch).filter((f) => f.status === 'ONLINE').length;
+  const latencyMs = Date.now() - t0;
+
   return NextResponse.json({
     alerts: generatedAlerts,
     active_alerts: generatedAlerts,
     total_active: generatedAlerts.length,
     total_districts_monitored: stationEntries.length,
     timestamp: now.toISOString(),
+    latency_ms: latencyMs,
     data_mode: 'LIVE_STANDALONE_CLOUD',
+    feed_health: {
+      open_meteo: onlineWeatherCount > 0 ? 'ONLINE' : 'UNAVAILABLE',
+      glofas: onlineGlofasCount > 0 ? 'ONLINE' : 'UNAVAILABLE',
+      usgs: seismic.status,
+      districts_online: onlineWeatherCount,
+    },
     telemetry_snapshots: telemetrySnapshots,
     district_states: telemetrySnapshots,
     char_dham_corridors: charDhamCorridors,

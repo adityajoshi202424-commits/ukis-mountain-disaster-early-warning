@@ -105,7 +105,7 @@ export function JanDrishtiModule() {
               </h3>
             </div>
             <p className="text-xs sm:text-sm text-slate-300 max-w-3xl leading-relaxed">
-              Crowdsourced hazard intelligence for field Apda Mitras, Gram Pradhans, and BRO road patrols. Geo-tagged photographs of tension cracks, muddy seepage (*Matmaila Pani*), or rockfalls are classified by edge Vision AI—automatically boosting the micro-watershed risk score by <strong className="text-amber-400">+15%</strong> to eliminate early-warning blindness.
+              Crowdsourced hazard intelligence for field Apda Mitras, Gram Pradhans, and BRO road patrols. Geo-tagged photographs of tension cracks, muddy seepage (<em>Matmaila Pani</em>), or rockfalls are classified by edge Vision AI—automatically boosting the micro-watershed risk score by <strong className="text-amber-400">+15%</strong> to eliminate early-warning blindness.
             </p>
           </div>
 

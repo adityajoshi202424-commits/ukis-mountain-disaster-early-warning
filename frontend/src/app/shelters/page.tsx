@@ -10,6 +10,7 @@ import { ShelterCapacityBar } from '@/components/bars/ShelterCapacityBar';
 import { MarkSafeModal } from '@/components/citizen/MarkSafeModal';
 import { ReportHazardModal } from '@/components/citizen/ReportHazardModal';
 import { FamilyCheckInModal } from '@/components/citizen/FamilyCheckInModal';
+import { NearestSafeShelterFinder } from '@/components/citizen/NearestSafeShelterFinder';
 import type { DistrictMapState } from '@/components/gis/BhuvanGisMap';
 import { useLanguage } from '@/context/LanguageContext';
 import { Building2, MapPin, PhoneCall, Filter } from 'lucide-react';
@@ -20,141 +21,142 @@ const BhuvanGisMap = dynamic(() => import('@/components/gis/BhuvanGisMap'), {
   ssr: false,
   loading: () => (
     <div className="w-full h-[360px] rounded-lg bg-slate-100 border border-slate-200 flex flex-col items-center justify-center text-slate-500">
-      <div className="w-8 h-8 border-3 border-blue-700 border-t-transparent rounded-full animate-spin mb-2" />
+      <div className="w-8 h-8 border-2 border-blue-700 border-t-transparent rounded-full animate-spin mb-2" />
       <span className="text-xs font-mono">Loading ISRO Bhuvan GIS Map...</span>
     </div>
   ),
 });
 
+// Zero Fabrication: initial occupancy is 0 (Standby) until real updates arrive from /api/v1/shelters/occupancy
 const SHELTERS_DATA = [
   {
     id: 'UK-SH-001',
     name: 'Joshimath GMVN Safe Elevation Transit Camp',
     capacity: 650,
-    occupancy: 210,
+    occupancy: 0,
     elevationM: 1950.0,
     district: 'Chamoli' as UttarakhandDistrict,
-    contact: '+91-1372-222180',
+    contact: '1077',
     facilities: ['Medical Clinic', 'Emergency Oxygen', 'Satellite Link', 'Helipad'],
   },
   {
     id: 'UK-SH-002',
     name: 'Guptkashi High-Ground Relief Hub',
     capacity: 900,
-    occupancy: 340,
+    occupancy: 0,
     elevationM: 1319.0,
     district: 'Rudraprayag' as UttarakhandDistrict,
-    contact: '+91-1364-267220',
+    contact: '1077',
     facilities: ['Disaster Supply Depot', 'Community Kitchen', 'Generator 75kVA'],
   },
   {
     id: 'UK-SH-003',
     name: 'Uttarkashi ITBP Disaster Evacuation Complex',
     capacity: 1200,
-    occupancy: 450,
+    occupancy: 0,
     elevationM: 1158.0,
     district: 'Uttarkashi' as UttarakhandDistrict,
-    contact: '+91-1374-222120',
+    contact: '1077',
     facilities: ['First Aid Wing', 'Spring Water Filtration', 'Comms Command'],
   },
   {
     id: 'UK-SH-004',
     name: 'Dharchula Stadium Safe Ground Camp',
     capacity: 750,
-    occupancy: 180,
+    occupancy: 0,
     elevationM: 940.0,
     district: 'Pithoragarh' as UttarakhandDistrict,
-    contact: '+91-5967-222110',
+    contact: '1077',
     facilities: ['Kali River High Bank', 'Emergency Food Stores', 'Medical Unit'],
   },
   {
     id: 'UK-SH-005',
     name: 'HNB Garhwal University Campus Assembly Hall',
     capacity: 800,
-    occupancy: 140,
+    occupancy: 0,
     elevationM: 560.0,
     district: 'Pauri Garhwal' as UttarakhandDistrict,
-    contact: '+91-1368-252100',
+    contact: '1077',
     facilities: ['High Ridge Campus', 'Emergency Water Tanks', 'Medical Centre'],
   },
   {
     id: 'UK-SH-006',
     name: 'New Tehri District Sports Complex Relief Haven',
     capacity: 950,
-    occupancy: 120,
+    occupancy: 0,
     elevationM: 1750.0,
     district: 'Tehri Garhwal' as UttarakhandDistrict,
-    contact: '+91-1376-232100',
+    contact: '1077',
     facilities: ['Indoor Stadium', 'Power Backup 100kVA', 'Wireless Comm Link'],
   },
   {
     id: 'UK-SH-007',
     name: 'Nainital Club High-Ground Disaster Assembly Hub',
     capacity: 500,
-    occupancy: 95,
+    occupancy: 0,
     elevationM: 2050.0,
     district: 'Nainital' as UttarakhandDistrict,
-    contact: '+91-5942-235100',
+    contact: '1077',
     facilities: ['Solid Bedrock Elevation', 'Winter Quarters', 'First Aid Station'],
   },
   {
     id: 'UK-SH-008',
     name: 'Dehradun Parade Ground Multi-Purpose Evacuation Facility',
     capacity: 2000,
-    occupancy: 310,
+    occupancy: 0,
     elevationM: 660.0,
     district: 'Dehradun' as UttarakhandDistrict,
-    contact: '+91-135-2710334',
+    contact: '1070',
     facilities: ['State SEOC Command Access', 'Mobile Hospital', 'Bulk Food Logistics'],
   },
   {
     id: 'UK-SH-009',
     name: 'Bageshwar Govt Degree College Evacuation Center',
     capacity: 600,
-    occupancy: 80,
+    occupancy: 0,
     elevationM: 1050.0,
     district: 'Bageshwar' as UttarakhandDistrict,
-    contact: '+91-5963-220100',
+    contact: '1077',
     facilities: ['Elevated Plateau', 'Emergency Rations', 'Ambulance Bay'],
   },
   {
     id: 'UK-SH-010',
     name: 'SSJ University Campus Pavilion Relief Haven',
     capacity: 700,
-    occupancy: 110,
+    occupancy: 0,
     elevationM: 1680.0,
     district: 'Almora' as UttarakhandDistrict,
-    contact: '+91-5962-230100',
+    contact: '1077',
     facilities: ['Tectonic Stable Ridge', 'Solar Microgrid', 'Sanitation Blocks'],
   },
   {
     id: 'UK-SH-011',
     name: 'Champawat Govt Polytechnic Disaster Shelter',
     capacity: 550,
-    occupancy: 70,
+    occupancy: 0,
     elevationM: 1640.0,
     district: 'Champawat' as UttarakhandDistrict,
-    contact: '+91-5965-230150',
+    contact: '1077',
     facilities: ['NH-9 Bypass Access', 'Water Filtration', 'Satellite Phone'],
   },
   {
     id: 'UK-SH-012',
     name: 'Haridwar BHEL Community Center High-Water Relief Camp',
     capacity: 2500,
-    occupancy: 420,
+    occupancy: 0,
     elevationM: 295.0,
     district: 'Haridwar' as UttarakhandDistrict,
-    contact: '+91-1334-222100',
+    contact: '1077',
     facilities: ['Elevated Flood Barrier', 'Industrial Kitchen', 'Emergency Wards'],
   },
   {
     id: 'UK-SH-013',
     name: 'Rudrapur District Sports Stadium Relief Hub',
     capacity: 2800,
-    occupancy: 510,
+    occupancy: 0,
     elevationM: 215.0,
     district: 'Udham Singh Nagar' as UttarakhandDistrict,
-    contact: '+91-5944-242100',
+    contact: '1077',
     facilities: ['Flood-Resistant Elevated Arena', 'Heavy Logistics Access', 'Power Station'],
   },
 ];
@@ -171,7 +173,8 @@ export default function SheltersPage() {
   const [districtStates, setDistrictStates] = useState<Record<string, DistrictMapState>>({});
 
   useEffect(() => {
-    fetch('/api/v1/shelters/occupancy', { cache: 'no-store' })
+    const controller = new AbortController();
+    fetch('/api/v1/shelters/occupancy', { cache: 'no-store', signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!data?.shelters) return;
@@ -192,14 +195,16 @@ export default function SheltersPage() {
         }
         setLiveOverrides(map);
       })
-      .catch(() => { });
+      .catch(() => {});
 
-    fetch('/api/v1/alerts/feed', { cache: 'no-store' })
+    fetch('/api/v1/alerts/feed', { cache: 'no-store', signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data?.district_states) setDistrictStates(data.district_states);
       })
-      .catch(() => { });
+      .catch(() => {});
+
+    return () => controller.abort();
   }, []);
 
   const mergedShelters = useMemo(() => {
@@ -267,6 +272,9 @@ export default function SheltersPage() {
           </div>
         </div>
 
+        {/* GPS Nearest High-Ground Shelter Compass */}
+        <NearestSafeShelterFinder selectedDistrict={selectedDistrict} />
+
         {/* Interactive GIS Map (Hidden in Low-Bandwidth Mode) */}
         {!lowBandwidth && (
           <div className="bg-white border border-slate-200 rounded-lg p-4 shadow-xs space-y-2">
@@ -310,10 +318,20 @@ export default function SheltersPage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {filteredShelters.map((shelter) => (
+            {filteredShelters.map((shelter) => {
+              const pct = shelter.capacity > 0 ? (shelter.occupancy / shelter.capacity) * 100 : 0;
+              const statusBadge =
+                pct >= 100
+                  ? { label: 'FULL', cls: 'bg-red-100 text-red-900' }
+                  : pct >= 80
+                  ? { label: 'HIGH LOAD', cls: 'bg-amber-100 text-amber-900' }
+                  : shelter.isLiveFeed
+                  ? { label: 'LIVE • ACCEPTING', cls: 'bg-emerald-100 text-emerald-800' }
+                  : { label: 'STANDBY READY', cls: 'bg-blue-100 text-blue-900' };
+              return (
               <div
                 key={shelter.id}
-                className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 shadow-xs space-y-3"
+                className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 shadow-sm space-y-3"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -324,8 +342,8 @@ export default function SheltersPage() {
                       <span className="text-blue-700 font-semibold">{shelter.elevationM}m Elevation</span>
                     </div>
                   </div>
-                  <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded uppercase">
-                    ACCEPTING
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase ${statusBadge.cls}`}>
+                    {statusBadge.label}
                   </span>
                 </div>
 
@@ -350,12 +368,13 @@ export default function SheltersPage() {
                     className="inline-flex items-center gap-1.5 text-blue-700 hover:text-blue-900 font-bold"
                   >
                     <PhoneCall className="w-3.5 h-3.5" />
-                    <span>{shelter.contact}</span>
+                    <span>DDMA Helpline {shelter.contact}</span>
                   </a>
                   <span className="text-[11px] text-slate-400 font-mono">ID: {shelter.id}</span>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </main>

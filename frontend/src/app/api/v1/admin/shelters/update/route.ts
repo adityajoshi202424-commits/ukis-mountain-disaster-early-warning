@@ -1,27 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   appendAuditEntry,
-  extractBearerToken,
   getOpsState,
   persistOpsState,
-  verifyAuthToken,
+  requireAdminClaims,
 } from '@/lib/ops_store';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
-  const token = extractBearerToken(req.headers.get('authorization'));
-  const claims = verifyAuthToken(token);
+  const claims = requireAdminClaims(req.headers.get('authorization'));
   if (!claims) {
-    return NextResponse.json({ detail: 'Valid DMMC Bearer token required' }, { status: 401 });
+    return NextResponse.json({ detail: 'Valid DMMC Admin Bearer token required' }, { status: 401 });
   }
 
   try {
     const body = await req.json();
     const shelterId = String(body?.shelter_id || '');
-    const currentOccupancy = Number(body?.current_occupancy ?? 0);
+    const currentOccupancy = Number(body?.current_occupancy);
+    if (!Number.isFinite(currentOccupancy) || currentOccupancy < 0) {
+      return NextResponse.json({ detail: 'current_occupancy must be a valid non-negative number' }, { status: 400 });
+    }
     const isLive = Boolean(body?.is_live);
-    const adminUser = String(body?.admin_user || claims.sub || 'dmmc_admin');
+    const adminUser = claims.sub;
 
     const state = getOpsState();
     const shelter = state.shelters.find((s) => s.shelter_id === shelterId);

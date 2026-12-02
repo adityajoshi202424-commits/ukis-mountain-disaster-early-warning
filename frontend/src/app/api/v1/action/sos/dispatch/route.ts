@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { MOUNTAIN_STATIONS } from '@/lib/mountain_stations';
-import { appendAuditEntry, getOpsState, hashPhone, persistOpsState } from '@/lib/ops_store';
+import { appendAuditEntry, checkRateLimit, getOpsState, hashPhone, persistOpsState } from '@/lib/ops_store';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,12 +16,18 @@ function distKm(lat1: number, lon1: number, lat2: number, lon2: number): number 
 }
 
 export async function POST(req: NextRequest) {
+  const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'sos';
+  if (!checkRateLimit(`sos:${clientIp}`, 15, 60_000)) {
+    return NextResponse.json({ detail: 'SOS endpoint throttled. Call 112 directly for urgent rescue.' }, { status: 429 });
+  }
   try {
     const body = await req.json();
     const phone = String(body?.phone || '112-SOS-BEACON').trim();
     const district = String(body?.district || 'Chamoli').trim();
-    const lat = Number(body?.lat ?? 30.385);
-    const lon = Number(body?.lon ?? 79.324);
+    const rawLat = Number(body?.lat);
+    const rawLon = Number(body?.lon);
+    const lat = Number.isFinite(rawLat) && rawLat >= 27.5 && rawLat <= 32.5 ? rawLat : 30.55;
+    const lon = Number.isFinite(rawLon) && rawLon >= 77.0 && rawLon <= 82.0 ? rawLon : 79.56;
 
     let bestStation = MOUNTAIN_STATIONS['UK-CHAMOLI-01'];
     let bestKm = Infinity;

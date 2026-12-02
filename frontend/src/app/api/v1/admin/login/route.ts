@@ -1,10 +1,17 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { appendAuditEntry, signAuthToken } from '@/lib/ops_store';
+import { appendAuditEntry, checkRateLimit, signAuthToken } from '@/lib/ops_store';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
+  const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'login';
+  if (!checkRateLimit(`admin-login:${clientIp}`, 12, 60_000)) {
+    return NextResponse.json(
+      { detail: 'Too many login attempts. Please wait 60 seconds and try again.' },
+      { status: 429 }
+    );
+  }
   try {
     const body = await req.json();
     const username = String(body?.username || '').trim();

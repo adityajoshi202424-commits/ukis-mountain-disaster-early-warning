@@ -395,10 +395,10 @@ export default function DmmcDisasterPortal() {
         }),
       });
       if (!res.ok) {
-        const err = await res.json();
+        const err = await res.json().catch(() => ({}));
         throw new Error(err.detail || 'Report submission failed');
       }
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       setReportSuccessMsg(`✓ Report submitted (${data.report?.report_id || 'ID Recorded'})! Flagged as UNVERIFIED pending DMMC review.`);
       setReportDesc('');
     } catch (err: any) {
@@ -408,18 +408,33 @@ export default function DmmcDisasterPortal() {
     }
   };
 
-  // SOS Emergency Beacon Dispatcher (Triggers Native Dialer on Mobile / Android)
+  // SOS Emergency Beacon Dispatcher (uses real browser GPS when permitted)
   const handleDispatchSos = async () => {
     try {
       setSosDispatched(true);
+      let lat = 30.55;
+      let lon = 79.56;
+      if (typeof navigator !== 'undefined' && navigator.geolocation) {
+        await new Promise<void>((resolve) => {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              lat = Number(pos.coords.latitude.toFixed(5));
+              lon = Number(pos.coords.longitude.toFixed(5));
+              resolve();
+            },
+            () => resolve(),
+            { enableHighAccuracy: true, timeout: 3000 }
+          );
+        });
+      }
       await fetch('/api/v1/action/sos/dispatch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           phone: userPhone || '112-SOS-BEACON',
           district: selectedDistrict,
-          lat: 30.385,
-          lon: 79.324,
+          lat,
+          lon,
           timestamp: Date.now(),
         }),
       });

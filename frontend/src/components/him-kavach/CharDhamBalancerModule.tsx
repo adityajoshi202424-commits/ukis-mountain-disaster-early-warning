@@ -73,7 +73,7 @@ export function CharDhamBalancerModule() {
               </h3>
             </div>
             <p className="text-xs sm:text-sm text-slate-300 max-w-3xl leading-relaxed">
-              Dynamically monitors tourist vehicles registered via the **Uttarakhand Tourism Development Board (UTDB) Biometric Portal**. When upper corridors enter Yellow or Red threat tiers, the balancer identifies upstream police checkposts to halt convoys—ensuring towns like Srinagar, Devprayag, and Karnaprayag do not exceed their municipal shelter and food capacities.
+              Dynamically monitors tourist vehicles registered via the <strong className="text-white">Uttarakhand Tourism Development Board (UTDB) Biometric Portal</strong>. When upper corridors enter Yellow or Red threat tiers, the balancer identifies upstream police checkposts to halt convoys—ensuring towns like Srinagar, Devprayag, and Karnaprayag do not exceed their municipal shelter and food capacities.
             </p>
           </div>
 

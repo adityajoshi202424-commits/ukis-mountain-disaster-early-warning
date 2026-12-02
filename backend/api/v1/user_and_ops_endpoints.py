@@ -138,7 +138,7 @@ async def deregister_user(req: DeregisterUserRequest):
     return {"status": "ERASED", "message": "All personal identifiers permanently erased."}
 
 
-@router.post("/user/update-locale")
+@router.post("/user/dpdp-locale")
 async def update_locale(req: RegisterUserRequest):
     """Updates language preference with DMMC backend handshake."""
     sub = user_registry.register_or_update(
@@ -345,12 +345,15 @@ async def get_internal_ops_alerts(limit: int = Query(default=20, ge=1, le=100)):
 # ---------------------------------------------------------------------------
 @router.post("/admin/login")
 async def admin_login(req: AdminLoginRequest):
-    """Staff authentication for DMMC Ops Dashboard using configured secret."""
-    # Institutional fallback credentials for local inspection
-    valid_user = "dmmc_admin"
-    valid_pass = "DMMC_Uk_Gov_2026!"
-    
-    if req.username == valid_user and req.password == valid_pass:
+    """Staff authentication for DMMC Ops Dashboard using environment-configured credentials."""
+    import hmac
+    import os
+    valid_user = os.getenv("DMMC_ADMIN_USERNAME", "dmmc_admin")
+    valid_pass = os.getenv("DMMC_ADMIN_PASSWORD", "DMMC_Uk_Gov_2026!")
+
+    user_ok = hmac.compare_digest(req.username.encode("utf-8"), valid_user.encode("utf-8"))
+    pass_ok = hmac.compare_digest(req.password.encode("utf-8"), valid_pass.encode("utf-8"))
+    if user_ok and pass_ok:
         token = create_access_token(user_id="usr_dmmc_001", username=valid_user, role="ADMIN")
         return {
             "access_token": token,

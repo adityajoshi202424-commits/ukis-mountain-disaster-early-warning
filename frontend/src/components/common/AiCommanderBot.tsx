@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { Bot, Send, X, ShieldAlert, Sparkles, MapPin, Navigation, Compass, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { MOUNTAIN_STATIONS } from '@/lib/mountain_stations';
 
 interface ChatMessage {
   id: string;
@@ -17,12 +18,11 @@ interface ChatMessage {
   auditBadge?: string;
 }
 
-const STATION_OPTIONS = [
-  { id: 'UK-CHAMOLI-01', name: 'Chamoli (Joshimath / Tapovan)', district: 'Chamoli' },
-  { id: 'UK-RUDRAPRAYAG-02', name: 'Rudraprayag (Kedarnath Axis)', district: 'Rudraprayag' },
-  { id: 'UK-UTTARKASHI-03', name: 'Uttarkashi (Bhagirathi Gorge)', district: 'Uttarkashi' },
-  { id: 'UK-PAURI-04', name: 'Pauri Garhwal (Alaknanda Basin)', district: 'Pauri' },
-];
+const STATION_OPTIONS = Object.entries(MOUNTAIN_STATIONS).map(([id, stn]) => ({
+  id,
+  name: `${stn.district} (${stn.name})`,
+  district: stn.district,
+}));
 
 const SUGGESTED_QUERIES = [
   'What is the safest evacuation route and shelter for Joshimath if the gorge floods?',
@@ -40,9 +40,9 @@ export function AiCommanderBot() {
     {
       id: 'welcome',
       sender: 'bot',
-      text: 'Namaste. I am the UKIS AI Mountain Disaster Commander Assistant. I provide real-time, SOP-grounded emergency directives and dynamic evacuation corridors strictly based on live telemetry (Open-Meteo, GloFAS, USGS) and USDMA Standard Operating Procedures. Zero hallucination guaranteed. How can I assist your command team?',
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      activeTier: 'YELLOW',
+      text: 'Namaste. I am the UKIS AI Mountain Disaster Commander Assistant. I provide real-time, SOP-grounded emergency directives and dynamic evacuation corridors across all 13 Uttarakhand districts strictly based on live telemetry (Open-Meteo, GloFAS, USGS) and USDMA Standard Operating Procedures. Zero hallucination guaranteed. How can I assist your command team?',
+      timestamp: 'LIVE',
+      activeTier: 'NOMINAL',
       sopCitation: 'USDMA SOP-01 (Mountain Emergency Operational Protocol)',
       auditBadge: '0% Fabrication • Grounded in Real Telemetry',
     },

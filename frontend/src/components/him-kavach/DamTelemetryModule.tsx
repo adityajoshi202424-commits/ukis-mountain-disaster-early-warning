@@ -74,7 +74,7 @@ export function DamTelemetryModule() {
               </h3>
             </div>
             <p className="text-xs sm:text-sm text-slate-300 max-w-3xl leading-relaxed">
-              Monitors critical hydroelectric reservoirs across Alaknanda and Bhagirathi basins (Tehri, Srinagar, Tapovan, Vishnuprayag). When upstream high-altitude cloudbursts or glacial moraine breaches are detected, the system triggers an **Automated Pre-Depletion Release Protocol** 45–90 minutes in advance, creating storage cushions to prevent downstream dam overtopping and catastrophic river flooding in Rishikesh and Haridwar.
+              Monitors critical hydroelectric reservoirs across Alaknanda and Bhagirathi basins (Tehri, Srinagar, Tapovan, Vishnuprayag). When upstream high-altitude cloudbursts or glacial moraine breaches are detected, the system models an <strong className="text-white">Automated Pre-Depletion Release Protocol</strong> 45–90 minutes in advance, creating storage cushions to help prevent downstream dam overtopping in Rishikesh and Haridwar.
             </p>
           </div>
 
@@ -88,7 +88,7 @@ export function DamTelemetryModule() {
               }`}
             >
               <Activity className="w-4 h-4" />
-              <span>{simulatedCloudburst ? 'Simulated: 1,400 m³/s Cloudburst Inflow' : 'Trigger Pre-Depletion Protocol Test'}</span>
+              <span>{simulatedCloudburst ? 'DRILL: +650 m³/s Simulated Inflow Active' : 'Run Pre-Depletion Drill Test'}</span>
             </button>
           </div>
         </div>
@@ -98,8 +98,24 @@ export function DamTelemetryModule() {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {dams.map((dam) => {
           const isSrinagarOrTapovan = dam.damId.includes('SRINAGAR') || dam.damId.includes('TAPOVAN');
-          const effectiveInflow = simulatedCloudburst && isSrinagarOrTapovan ? dam.inflowM3s + 650 : dam.inflowM3s;
-          const effectiveStoragePct = simulatedCloudburst && isSrinagarOrTapovan ? Math.max(50, dam.storagePct - 12) : dam.storagePct;
+          const hasLevel = typeof dam.currentWaterLevelM === 'number' && Number.isFinite(dam.currentWaterLevelM);
+          const hasStorage = typeof dam.storagePct === 'number' && Number.isFinite(dam.storagePct);
+          const hasInflow = typeof dam.inflowM3s === 'number' && Number.isFinite(dam.inflowM3s);
+          const hasOutflow = typeof dam.outflowDischargeM3s === 'number' && Number.isFinite(dam.outflowDischargeM3s);
+          const effectiveInflow = hasInflow
+            ? simulatedCloudburst && isSrinagarOrTapovan
+              ? Math.round((dam.inflowM3s + 650) * 10) / 10
+              : dam.inflowM3s
+            : null;
+          const effectiveStoragePct = hasStorage
+            ? simulatedCloudburst && isSrinagarOrTapovan
+              ? Math.max(50, dam.storagePct - 12)
+              : dam.storagePct
+            : null;
+          const freeboardM =
+            hasLevel && typeof dam.fullReservoirLevelM === 'number'
+              ? (dam.fullReservoirLevelM - dam.currentWaterLevelM).toFixed(1)
+              : null;
 
           return (
             <div
@@ -126,38 +142,44 @@ export function DamTelemetryModule() {
                   <div className="flex items-center justify-between text-xs font-mono">
                     <span className="text-slate-400">Reservoir Water Level:</span>
                     <span className="font-bold text-slate-200">
-                      {dam.currentWaterLevelM}m / {dam.fullReservoirLevelM}m FRL
+                      {hasLevel ? `${dam.currentWaterLevelM}m` : 'Awaiting CWC Gauge'} / {dam.fullReservoirLevelM}m FRL
                     </span>
                   </div>
 
                   <div className="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden p-0.5 border border-slate-800">
                     <div
                       className={`h-full rounded-full transition-all duration-700 ${
-                        effectiveStoragePct > 85 ? 'bg-red-500' : effectiveStoragePct > 70 ? 'bg-amber-500' : 'bg-teal-500'
+                        effectiveStoragePct === null
+                          ? 'bg-slate-700'
+                          : effectiveStoragePct > 85
+                          ? 'bg-red-500'
+                          : effectiveStoragePct > 70
+                          ? 'bg-amber-500'
+                          : 'bg-teal-500'
                       }`}
-                      style={{ width: `${Math.min(100, effectiveStoragePct)}%` }}
+                      style={{ width: `${effectiveStoragePct !== null ? Math.min(100, effectiveStoragePct) : 0}%` }}
                     />
                   </div>
 
                   <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
-                    <span>Capacity Used: <strong>{effectiveStoragePct}%</strong></span>
-                    <span className="text-teal-300">Freeboard: {(dam.fullReservoirLevelM - dam.currentWaterLevelM).toFixed(1)}m</span>
+                    <span>Capacity Used: <strong>{effectiveStoragePct !== null ? `${effectiveStoragePct}%` : 'DATA UNAVAILABLE'}</strong></span>
+                    <span className="text-teal-300">Freeboard: {freeboardM !== null ? `${freeboardM}m` : 'Awaiting CWC'}</span>
                   </div>
                 </div>
 
                 {/* Hydro Inflow vs Outflow Rate */}
                 <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-slate-800 text-center font-mono">
                   <div className="p-2 bg-slate-950 rounded-lg">
-                    <span className="block text-[9px] text-slate-400 uppercase">Current Inflow</span>
+                    <span className="block text-[9px] text-slate-400 uppercase">Current Inflow (GloFAS)</span>
                     <span className="block text-xs font-bold text-slate-200 mt-0.5">
-                      {effectiveInflow} m³/s
+                      {effectiveInflow !== null ? `${effectiveInflow} m³/s` : 'DATA UNAVAILABLE'}
                     </span>
                   </div>
 
                   <div className="p-2 bg-slate-950 rounded-lg">
                     <span className="block text-[9px] text-slate-400 uppercase">Spillway Outflow</span>
                     <span className="block text-xs font-bold text-teal-300 mt-0.5">
-                      {dam.outflowDischargeM3s} m³/s
+                      {hasOutflow ? `${dam.outflowDischargeM3s} m³/s` : 'Awaiting SCADA'}
                     </span>
                   </div>
                 </div>

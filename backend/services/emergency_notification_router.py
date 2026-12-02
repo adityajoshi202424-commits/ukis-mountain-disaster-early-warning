@@ -9,12 +9,15 @@ Mission-Critical Protection Safeguard:
 
 from __future__ import annotations
 
+import logging
 import os
 import time
 import httpx
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Any
 from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
 
 
 class TelemetryTriggers(BaseModel):
@@ -409,12 +412,24 @@ class EmergencyNotificationRouter:
         target_phone = recipient_phone
         if not target_phone and mode == "LIVE_PRODUCTION":
             logger.info("Auto-escalate dispatch skipped in LIVE_PRODUCTION: no recipient phone configured (fail-closed)")
-            return {
-                "status": "SOURCE_UNAVAILABLE",
-                "message": "Auto-escalation alert dispatch skipped — no recipient phone configured.",
-                "sms_result": None,
-                "whatsapp_result": None,
-            }
+            now_dt = datetime.now(timezone.utc)
+            return DispatchResult(
+                dispatch_id=f"UKIS-SKIP-{int(time.time())}",
+                status="SOURCE_UNAVAILABLE",
+                mode=mode,
+                target_community=target_community,
+                status_message="Auto-escalation alert dispatch skipped — no recipient phone configured.",
+                system_terminal_logs=[
+                    f"[{now_dt.strftime('%I:%M %p')}] FAIL-CLOSED: No recipient phone configured in LIVE_PRODUCTION."
+                ],
+                dispatched_at=now_dt,
+                execution_time_ms=0.0,
+                channels_dispatched=[],
+                route_embedded=route_desc,
+                safe_shelter_assigned=safe_shelter,
+                siren_triggered=False,
+                plain_text_sms_preview=plain_text_sms,
+            )
 
         # Step 1: Dispatch SMS
         sms_payload = EmergencySMSPayload(

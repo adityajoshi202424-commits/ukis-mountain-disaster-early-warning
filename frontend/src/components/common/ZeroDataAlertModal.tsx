@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 interface ZeroDataAlertModalProps {
   isOpen: boolean;
@@ -21,25 +21,54 @@ export function ZeroDataAlertModal({
   const [isBroadcasting, setIsBroadcasting] = useState<boolean>(false);
   const [broadcastResult, setBroadcastResult] = useState<any | null>(null);
   const [isPlayingAudio, setIsPlayingAudio] = useState<boolean>(false);
+  const [liveDateLabel, setLiveDateLabel] = useState<string>('Today');
+  const [liveClock, setLiveClock] = useState<string>('--:--');
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const now = new Date();
+    setLiveDateLabel(now.toLocaleDateString('en-IN', { weekday: 'long', month: 'long', day: 'numeric' }));
+    setLiveClock(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }));
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (timerRef.current) clearTimeout(timerRef.current);
+      if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+        void audioCtxRef.current.close().catch(() => {});
+        audioCtxRef.current = null;
+      }
+    };
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
-  // Web Audio API emergency warble tone generator (zero external asset dependency)
+  // Web Audio API emergency warble tone generator (reuses & cleans up AudioContext safely)
   const triggerAudioAlarm = () => {
     try {
       if (typeof window === 'undefined') return;
-      const AudioContext = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioContext) return;
-      const ctx = new AudioContext();
+      const AudioContextCtor = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioContextCtor) return;
+      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+        audioCtxRef.current = new AudioContextCtor();
+      }
+      const ctx = audioCtxRef.current;
+      if (ctx.state === 'suspended') {
+        void ctx.resume();
+      }
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
 
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(850, ctx.currentTime);
+      osc.frequency.setValueAtTime(853, ctx.currentTime);
       osc.frequency.exponentialRampToValueAtTime(1050, ctx.currentTime + 0.15);
-      osc.frequency.exponentialRampToValueAtTime(850, ctx.currentTime + 0.3);
+      osc.frequency.exponentialRampToValueAtTime(853, ctx.currentTime + 0.3);
       osc.frequency.exponentialRampToValueAtTime(1050, ctx.currentTime + 0.45);
-      osc.frequency.exponentialRampToValueAtTime(850, ctx.currentTime + 0.6);
+      osc.frequency.exponentialRampToValueAtTime(853, ctx.currentTime + 0.6);
 
       gain.gain.setValueAtTime(0.12, ctx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.7);
@@ -50,7 +79,8 @@ export function ZeroDataAlertModal({
       osc.stop(ctx.currentTime + 0.7);
 
       setIsPlayingAudio(true);
-      setTimeout(() => setIsPlayingAudio(false), 700);
+      if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => setIsPlayingAudio(false), 700);
     } catch (e) {
       console.warn('Audio tone error', e);
     }
@@ -92,7 +122,12 @@ export function ZeroDataAlertModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
-      <div className="bg-slate-900 border-2 border-amber-500/80 rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto text-white shadow-2xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Zero-Data and Power-Failure Mobile Emergency Broadcast Simulator"
+        className="bg-slate-900 border-2 border-amber-500/80 rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto text-white shadow-2xl"
+      >
         {/* Header */}
         <div className="px-6 py-4 bg-gradient-to-r from-slate-950 via-slate-900 to-amber-950 border-b border-amber-500/30 flex items-center justify-between">
           <div className="flex items-center space-x-3">
@@ -210,7 +245,7 @@ export function ZeroDataAlertModal({
 
                 {/* Status Bar */}
                 <div className="flex justify-between items-center text-[10px] text-slate-400 font-mono px-2 mb-3">
-                  <span>9:41</span>
+                  <span>{liveClock}</span>
                   <div className="flex items-center space-x-1.5">
                     <span className="text-amber-400 font-bold">{simulatedDataOff ? 'NO DATA' : '4G'}</span>
                     <span>🔋 88%</span>
@@ -219,8 +254,8 @@ export function ZeroDataAlertModal({
 
                 {/* Date & Time */}
                 <div className="text-center my-3">
-                  <div className="text-xs text-slate-400 uppercase font-medium">Saturday, October 17</div>
-                  <div className="text-4xl font-light text-white tracking-tight">09:41</div>
+                  <div className="text-xs text-slate-400 uppercase font-medium">{liveDateLabel}</div>
+                  <div className="text-4xl font-light text-white tracking-tight">{liveClock}</div>
                 </div>
 
                 {/* iOS Emergency Government Alert Notification Card */}
@@ -257,7 +292,7 @@ export function ZeroDataAlertModal({
 
                 {/* Status Bar */}
                 <div className="flex justify-between items-center text-[10px] text-slate-400 font-mono px-2 mb-3">
-                  <span>10:30</span>
+                  <span>{liveClock}</span>
                   <div className="flex items-center space-x-1.5">
                     <span className="text-amber-400 font-bold">{simulatedDataOff ? 'NO DATA' : 'LTE'}</span>
                     <span>📶 Emergency Only</span>
@@ -280,7 +315,8 @@ export function ZeroDataAlertModal({
                   <div className="mt-3 flex items-center justify-between">
                     <span className="text-[10px] text-red-200 font-mono">Channel 4370 &bull; 0 KB Used</span>
                     <button
-                      onClick={triggerAudioAlarm}
+                      type="button"
+                      onClick={onClose}
                       className="px-4 py-1.5 rounded bg-white text-red-900 font-black text-xs uppercase shadow hover:bg-slate-100"
                     >
                       OK / DISMISS

@@ -1,21 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   appendAuditEntry,
+  checkRateLimit,
   decryptPhoneForSms,
-  extractBearerToken,
   getOpsState,
   persistOpsState,
-  verifyAuthToken,
+  requireAdminClaims,
 } from '@/lib/ops_store';
 import { buildVernacularSmsText, dispatchCarrierSms } from '@/lib/sms_carrier';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
-  const token = extractBearerToken(req.headers.get('authorization'));
-  const claims = verifyAuthToken(token);
+  const claims = requireAdminClaims(req.headers.get('authorization'));
   if (!claims) {
-    return NextResponse.json({ detail: 'Valid DMMC Bearer token required' }, { status: 401 });
+    return NextResponse.json({ detail: 'Valid DMMC Admin Bearer token required' }, { status: 401 });
+  }
+  if (!checkRateLimit(`mass-sms:${claims.sub}`, 10, 60_000)) {
+    return NextResponse.json({ detail: 'Mass SMS broadcast rate limit reached. Try again shortly.' }, { status: 429 });
   }
 
   try {

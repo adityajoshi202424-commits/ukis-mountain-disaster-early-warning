@@ -64,14 +64,21 @@ const SEVERITY_CONFIG: Record<
 
 const HAZARD_ICONS: Record<string, React.ElementType> = {
   FLASH_FLOOD: Waves,
+  FLASH_FLOOD_GLOF: Waves,
   LANDSLIDE: Mountain,
+  LANDSLIDE_SLOPE_FAILURE: Mountain,
   CLOUDBURST: Waves,
+  CLOUDBURST_SEVERE_STORM: Waves,
+  CLOUDBURST_HEAVY_RAIN: Waves,
   GLOF: Waves,
   AVALANCHE: Snowflake,
   DAM_BREACH: Waves,
   FOREST_FIRE: Flame,
   RIVER_SURGE: Waves,
   EARTHQUAKE: Mountain,
+  EARTHQUAKE_SEISMIC: Mountain,
+  STATEWIDE_MONITORING_NOMINAL: Info,
+  TELEMETRY_DEGRADED: AlertTriangle,
 };
 
 export function AlertCard({ alert, onSelect }: AlertCardProps) {

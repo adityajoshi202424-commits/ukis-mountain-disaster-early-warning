@@ -95,9 +95,17 @@ export default function HimKavachPlatformPage() {
     return () => clearInterval(timer);
   }, [isPlayingSim]);
 
-  // Leaflet Map Initialization
+  // Leaflet Map Initialization (cleanly tears down and re-mounts across Pillar tab switches)
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    if (activeBlueprintTab !== 'RISK_ENGINE') {
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove();
+        mapInstanceRef.current = null;
+        layerGroupRef.current = null;
+      }
+      return;
+    }
 
     let isMounted = true;
     import('leaflet').then((L) => {
@@ -112,7 +120,6 @@ export default function HimKavachPlatformPage() {
           zoomControl: true,
         });
 
-        // Topographic dark-contrast cartography
         L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
           attribution: '&copy; CartoDB &copy; OpenStreetMap &copy; ISRO Bhuvan',
           maxZoom: 18,
@@ -126,7 +133,13 @@ export default function HimKavachPlatformPage() {
       const layerGroup = layerGroupRef.current;
       layerGroup.clearLayers();
 
-      // Render all hazard sectors
+      const esc = (s: unknown) =>
+        String(s ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+
       HIM_KAVACH_SECTORS.forEach((sec) => {
         const isSelected = sec.id === selectedSectorId;
         const color =
@@ -158,24 +171,34 @@ export default function HimKavachPlatformPage() {
 
         marker.bindPopup(`
           <div style="font-family: sans-serif; font-size: 12px; color: #0f172a; padding: 4px; min-width: 200px;">
-            <strong style="color: #1e3a8a; font-size: 13px;">${sec.name}</strong><br/>
-            <strong>Corridor:</strong> ${sec.highwayCorridor}<br/>
-            <strong>Elevation:</strong> ${sec.elevationM}m (Slope: ${sec.slopeDeg}°)<br/>
-            <strong>MCT Fault Proximity:</strong> ${sec.mctFaultProximityKm} km<br/>
-            <strong>Threat Level:</strong> <span style="color: ${color}; font-weight: bold;">${sec.threatLevel} (${sec.currentRiskScore}/100)</span><br/>
-            <strong>Traffic Action:</strong> ${sec.trafficHaltingGate.highwayStatus}
+            <div style="font-size:10px;font-weight:800;color:#b45309;margin-bottom:2px;">HISTORICAL MODELING SCENARIO</div>
+            <strong style="color: #1e3a8a; font-size: 13px;">${esc(sec.name)}</strong><br/>
+            <strong>Corridor:</strong> ${esc(sec.highwayCorridor)}<br/>
+            <strong>Elevation:</strong> ${esc(sec.elevationM)}m (Slope: ${esc(sec.slopeDeg)}°)<br/>
+            <strong>MCT Fault Proximity:</strong> ${esc(sec.mctFaultProximityKm)} km<br/>
+            <strong>Simulated Tier:</strong> <span style="color: ${color}; font-weight: bold;">${esc(sec.threatLevel)} (${esc(sec.currentRiskScore)}/100)</span><br/>
+            <strong>Traffic Action:</strong> ${esc(sec.trafficHaltingGate.highwayStatus)}
           </div>
         `);
       });
 
-      // Fly to selected sector
-      map.flyTo(selectedSector.coordinates, 11, { duration: 1.2 });
+      map.flyTo(selectedSector.coordinates, 11, { duration: 1.0 });
     });
 
     return () => {
       isMounted = false;
     };
-  }, [selectedSectorId, selectedSector.coordinates]);
+  }, [activeBlueprintTab, selectedSectorId, selectedSector.coordinates]);
+
+  useEffect(() => {
+    return () => {
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove();
+        mapInstanceRef.current = null;
+        layerGroupRef.current = null;
+      }
+    };
+  }, []);
 
   const copyToClipboard = (text: string, isHindi: boolean) => {
     if (typeof navigator !== 'undefined') {
@@ -216,7 +239,7 @@ export default function HimKavachPlatformPage() {
       />
 
       {/* Flagship Brand Banner */}
-      <section className="bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 border-b border-blue-900/60 sticky top-[69px] z-30 shadow-xl backdrop-blur-md">
+      <section className="bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 border-b border-blue-900/60 shadow-xl">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-amber-500 to-red-600 flex items-center justify-center text-white font-extrabold text-lg shadow-lg border border-amber-300">
@@ -230,8 +253,8 @@ export default function HimKavachPlatformPage() {
                 <span className="bg-blue-600 text-white text-[10px] font-mono font-extrabold px-2 py-0.5 rounded shadow-sm">
                   UKIS 2026 P-011
                 </span>
-                <span className="hidden sm:inline-block bg-emerald-950 text-emerald-300 border border-emerald-600 text-[10px] font-mono font-bold px-2 py-0.5 rounded">
-                  0% FABRICATION // DEVCENTER
+                <span className="hidden sm:inline-block bg-amber-950 text-amber-300 border border-amber-500 text-[10px] font-mono font-bold px-2 py-0.5 rounded">
+                  HISTORICAL GLOF / CASCADING SIMULATOR
                 </span>
               </div>
               <p className="text-[11px] text-slate-300">
@@ -267,7 +290,7 @@ export default function HimKavachPlatformPage() {
       </section>
 
       {/* State-Level Production Blueprint Navigation Bar (7 Pillars) */}
-      <nav className="bg-slate-900 border-b border-slate-800 sticky top-[69px] z-20 shadow-md backdrop-blur-md">
+      <nav className="bg-slate-900 border-b border-slate-800 shadow-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-1.5 overflow-x-auto py-2 scrollbar-none text-xs font-mono">
           <span className="text-slate-400 font-bold uppercase tracking-wider text-[11px] pr-2 hidden lg:inline">
             STATE BLUEPRINT:
@@ -503,7 +526,9 @@ export default function HimKavachPlatformPage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-400">Wave Velocity:</span>
-                <strong className="text-amber-400">{currentSimStep.waveVelocityMs} m/s (~28 km/h)</strong>
+                <strong className="text-amber-400">
+                  {currentSimStep.waveVelocityMs} m/s (~{Math.round(currentSimStep.waveVelocityMs * 3.6)} km/h)
+                </strong>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-400">Downstream Reach:</span>

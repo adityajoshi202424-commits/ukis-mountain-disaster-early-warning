@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { X, MapPin, Clock, ShieldAlert, PhoneCall, FileText } from 'lucide-react';
 import { CapAlertItem } from '@/types/shared_cap';
 import { useLanguage } from '@/context/LanguageContext';
@@ -12,6 +12,16 @@ interface CapDetailModalProps {
 
 export function CapDetailModal({ alert, onClose }: CapDetailModalProps) {
   const { locale, t, translateAlert, translateDistrict } = useLanguage();
+
+  useEffect(() => {
+    if (!alert) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [alert, onClose]);
+
   if (!alert) return null;
 
   const anyAlert = alert as any;

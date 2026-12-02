@@ -95,8 +95,8 @@ export async function GET(req: NextRequest) {
       status: 'Actual',
       msgType: 'Alert',
       scope: 'Public',
-      hazardType: 'FLASH_FLOOD_GLOF',
-      severity: 'ADVISORY',
+      hazardType: weatherMissing ? 'TELEMETRY_DEGRADED' : 'STATEWIDE_MONITORING_NOMINAL',
+      severity: weatherMissing ? 'ADVISORY' : 'NORMAL',
       urgency: 'Future',
       certainty: weatherMissing ? 'Unknown' : 'Observed',
       districts: [targetStation.district],
@@ -116,11 +116,11 @@ export async function GET(req: NextRequest) {
   }
 
   const feedStatuses = [
-    { adapter_name: 'OPEN_METEO_WEATHER_API', status: mapStatus(weather.status), last_checked: weather.retrievedAt },
-    { adapter_name: 'COPERNICUS_GLOFAS_HYDROLOGY', status: mapStatus(glofas.status), last_checked: glofas.retrievedAt },
-    { adapter_name: 'USGS_SEISMIC_TELEMETRY', status: mapStatus(seismic.status), last_checked: seismic.retrievedAt },
-    { adapter_name: 'CWC_RIVER_GAUGE_STREAM', status: 'HEALTHY', last_checked: now.toISOString() },
-    { adapter_name: 'ISRO_BHUVAN_SPATIAL_GRID', status: 'HEALTHY', last_checked: now.toISOString() },
+    { adapter_name: 'OPEN_METEO_WEATHER_API', status: mapStatus(weather.status), isConfigured: true, last_checked: weather.retrievedAt },
+    { adapter_name: 'COPERNICUS_GLOFAS_HYDROLOGY', status: mapStatus(glofas.status), isConfigured: true, last_checked: glofas.retrievedAt },
+    { adapter_name: 'USGS_SEISMIC_TELEMETRY', status: mapStatus(seismic.status), isConfigured: true, last_checked: seismic.retrievedAt },
+    { adapter_name: 'CWC_RIVER_GAUGE_STREAM', status: process.env.CWC_API_KEY ? 'HEALTHY' : 'UNCONFIGURED', isConfigured: Boolean(process.env.CWC_API_KEY), last_checked: now.toISOString() },
+    { adapter_name: 'ISRO_BHUVAN_SPATIAL_GRID', status: 'HEALTHY', isConfigured: true, last_checked: now.toISOString() },
   ];
 
   return NextResponse.json({

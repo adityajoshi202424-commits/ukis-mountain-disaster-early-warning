@@ -564,27 +564,28 @@ async def get_active_disaster_alerts(
     alerts = alert_dispatch_service.list_active_alerts()
 
     if format == "cap_xml":
+        from xml.sax.saxutils import escape as xml_escape
         header_tag = "[SIH EVALUATION SANDBOX - DO NOT BROADCAST] " if mode.upper() in ["HISTORICAL_REPLAY", "SIMULATION", "REPLAY"] else ""
         xml_blocks = []
         for a in alerts:
             cap_single = f"""<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
-  <identifier>{a.alert_id}</identifier>
+  <identifier>{xml_escape(str(a.alert_id))}</identifier>
   <sender>usdma.eoc@uk.gov.in</sender>
   <sent>{a.created_at.isoformat()}</sent>
   <status>{'Draft' if mode != 'LIVE_PRODUCTION' else 'Actual'}</status>
   <msgType>Alert</msgType>
   <scope>Public</scope>
   <info>
-    <language>{target_language}</language>
+    <language>{xml_escape(str(target_language))}</language>
     <category>Met</category>
-    <event>{header_tag}{lang_entry['hazard']}</event>
+    <event>{xml_escape(header_tag + str(lang_entry['hazard']))}</event>
     <urgency>Immediate</urgency>
     <severity>{'Extreme' if a.risk_level == 'CRITICAL' else 'Severe'}</severity>
-    <headline>{header_tag}URGENT: {lang_entry['hazard']} for {a.region}</headline>
-    <description>{a.reason}</description>
-    <instruction>{lang_entry['action']}</instruction>
+    <headline>{xml_escape(f"{header_tag}URGENT: {lang_entry['hazard']} for {a.region}")}</headline>
+    <description>{xml_escape(str(a.reason))}</description>
+    <instruction>{xml_escape(str(lang_entry['action']))}</instruction>
     <area>
-      <areaDesc>{a.region}</areaDesc>
+      <areaDesc>{xml_escape(str(a.region))}</areaDesc>
       <circle>{a.latitude},{a.longitude},15.0</circle>
     </area>
   </info>

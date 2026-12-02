@@ -100,7 +100,7 @@ export function RescueAviationModule() {
               </h3>
             </div>
             <p className="text-xs sm:text-sm text-slate-300 max-w-3xl leading-relaxed">
-              Provides real-time **2-Hour Rescue Aviation Windows** for Indian Air Force (Chinook, Mi-17 V5), SDRF, and civil mountain evacuation helicopters. Continuously evaluates valley venturi wind shear, horizontal visibility, and cloud base height (AGL) to prevent fatal mountain aviation incidents in steep gorges like Kedarnath, Badrinath, and Gaucher.
+              Provides real-time <strong className="text-white">2-Hour Rescue Aviation Windows</strong> for Indian Air Force (Chinook, Mi-17 V5), SDRF, and civil mountain evacuation helicopters. Continuously evaluates valley venturi wind shear, horizontal visibility, and cloud base height (AGL) to prevent fatal mountain aviation incidents in steep gorges like Kedarnath, Badrinath, and Gaucher.
             </p>
           </div>
 

@@ -143,21 +143,56 @@ function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): nu
 function parseOpenMeteoBlock(d: any): LiveWeatherSnapshot {
   const current = d?.current ?? {};
   const hourly = d?.hourly ?? {};
+  const timeArr: string[] = Array.isArray(hourly.time) ? hourly.time : [];
   const precipArr: Array<number | null> = Array.isArray(hourly.precipitation) ? hourly.precipitation : [];
-  const past24 = precipArr.slice(0, 24).filter((v): v is number => typeof v === 'number');
-  const past48 = precipArr.slice(0, 48).filter((v): v is number => typeof v === 'number');
+  const freezingArr: Array<number | null> = Array.isArray(hourly.freezing_level_height) ? hourly.freezing_level_height : [];
+  const soilArr: Array<number | null> = Array.isArray(hourly.soil_moisture_0_to_7cm) ? hourly.soil_moisture_0_to_7cm : [];
+  const snowArr: Array<number | null> = Array.isArray(hourly.snow_depth) ? hourly.snow_depth : [];
+
+  // Locate the hourly index matching current.time (fixes past_days=1 index-0 staleness)
+  let currentIdx = timeArr.length > 0 ? timeArr.length - 1 : -1;
+  if (typeof current.time === 'string' && timeArr.length > 0) {
+    const currentHourPrefix = current.time.slice(0, 13); // YYYY-MM-DDTHH
+    const exact = timeArr.findIndex((t) => typeof t === 'string' && t.startsWith(currentHourPrefix));
+    if (exact >= 0) {
+      currentIdx = exact;
+    } else {
+      const targetMs = Date.parse(current.time);
+      if (Number.isFinite(targetMs)) {
+        let best = 0;
+        for (let i = 0; i < timeArr.length; i++) {
+          const ts = Date.parse(timeArr[i]);
+          if (Number.isFinite(ts) && ts <= targetMs) best = i;
+        }
+        currentIdx = best;
+      }
+    }
+  }
+
+  const endExclusive = currentIdx >= 0 ? currentIdx + 1 : precipArr.length;
+  const start24 = Math.max(0, endExclusive - 24);
+  const start48 = Math.max(0, endExclusive - 48);
+
+  const past24 = precipArr.slice(start24, endExclusive).filter((v): v is number => typeof v === 'number');
+  const past48 = precipArr.slice(start48, endExclusive).filter((v): v is number => typeof v === 'number');
 
   const rain24h = past24.length ? Math.round(past24.reduce((a, b) => a + b, 0) * 10) / 10 : null;
   const rain48h = past48.length ? Math.round(past48.reduce((a, b) => a + b, 0) * 10) / 10 : null;
   const peakRain = past24.length ? Math.round(Math.max(...past24) * 10) / 10 : null;
 
-  const freezingArr = Array.isArray(hourly.freezing_level_height) ? hourly.freezing_level_height : [];
-  const soilArr = Array.isArray(hourly.soil_moisture_0_to_7cm) ? hourly.soil_moisture_0_to_7cm : [];
-  const snowArr = Array.isArray(hourly.snow_depth) ? hourly.snow_depth : [];
+  const pickAtOrBefore = (arr: Array<number | null>): number | null => {
+    if (arr.length === 0) return null;
+    const from = currentIdx >= 0 && currentIdx < arr.length ? currentIdx : arr.length - 1;
+    for (let i = from; i >= 0; i--) {
+      if (typeof arr[i] === 'number') return arr[i] as number;
+    }
+    const fallback = arr.find((v): v is number => typeof v === 'number');
+    return typeof fallback === 'number' ? fallback : null;
+  };
 
-  const soilRaw = soilArr.find((v: unknown): v is number => typeof v === 'number');
-  const freezingRaw = freezingArr.find((v: unknown): v is number => typeof v === 'number');
-  const snowRaw = snowArr.find((v: unknown): v is number => typeof v === 'number');
+  const soilRaw = pickAtOrBefore(soilArr);
+  const freezingRaw = pickAtOrBefore(freezingArr);
+  const snowRaw = pickAtOrBefore(snowArr);
 
   return {
     status: 'ONLINE',
@@ -200,7 +235,7 @@ export async function fetchSingleOpenMeteo(lat: number, lon: number): Promise<Li
       `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
       `&current=temperature_2m,precipitation,surface_pressure,wind_speed_10m` +
       `&hourly=precipitation,temperature_2m,freezing_level_height,soil_moisture_0_to_7cm,snow_depth` +
-      `&forecast_days=2&past_days=1&timezone=Asia/Kolkata`;
+      `&wind_speed_unit=ms&forecast_days=2&past_days=2&timezone=Asia/Kolkata`;
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS), cache: 'no-store' });
       if (!res.ok) {
@@ -226,7 +261,7 @@ export async function fetchBatchOpenMeteo(
       `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}` +
       `&current=temperature_2m,precipitation,surface_pressure,wind_speed_10m` +
       `&hourly=precipitation,freezing_level_height,soil_moisture_0_to_7cm,snow_depth` +
-      `&forecast_days=1&past_days=1&timezone=Asia/Kolkata`;
+      `&wind_speed_unit=ms&forecast_days=1&past_days=2&timezone=Asia/Kolkata`;
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS), cache: 'no-store' });
       if (!res.ok) {

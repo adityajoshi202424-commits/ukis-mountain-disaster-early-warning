@@ -15,6 +15,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { MOUNTAIN_STATIONS } from './mountain_stations';
 
 export interface SignedTokenClaims {
   sub: string;
@@ -64,7 +65,11 @@ export interface OpsShelterRecord {
   shelter_id: string;
   name: string;
   district: string;
+  address: string;
+  lat: number;
+  lon: number;
   capacity: number;
+  capacity_total: number;
   current_occupancy: number;
   elevation_m: number;
   is_live: boolean;
@@ -77,14 +82,35 @@ export interface OpsShelterRecord {
 
 export interface OpsAuditEntry {
   id: string;
+  audit_id: string;
   action: string;
+  action_type: string;
   admin_user: string;
   district: string;
+  target_id: string;
   details: string;
   timestamp: string;
   ip_address: string;
   previous_hash: string;
   current_hash: string;
+}
+
+export interface OpsAuthorityCallRecord {
+  call_id: string;
+  officer_name: string;
+  recipient_name: string;
+  agency: string;
+  designation: string;
+  district: string;
+  target_phone: string;
+  phone_number: string;
+  call_status: string;
+  status: string;
+  severity_tier: string;
+  call_channel: string;
+  spoken_briefing: string;
+  dispatched_at: string;
+  timestamp: string;
 }
 
 export interface OpsAlertItem {
@@ -150,20 +176,59 @@ interface PersistedOpsState {
   userProfiles: Record<string, { locale: string; district: string; phone_hash?: string; updated_at: string }>;
   smsSubscribers: Record<string, OpsSmsSubscriber>;
   smsDispatches: OpsSmsDispatchRecord[];
+  authorityCallLogs: OpsAuthorityCallRecord[];
+  cellBroadcastCount: number;
 }
 
 const g = globalThis as unknown as {
   __ukisHmacSecret?: string;
   __ukisOpsState?: PersistedOpsState;
+  __ukisRateLimits?: Map<string, number[]>;
 };
+
+const rateLimitStore: Map<string, number[]> =
+  g.__ukisRateLimits ?? (g.__ukisRateLimits = new Map());
+
+export function checkRateLimit(key: string, maxRequests = 30, windowMs = 60_000): boolean {
+  const now = Date.now();
+  const cutoff = now - windowMs;
+  if (rateLimitStore.size > 4000) {
+    rateLimitStore.forEach((stamps, k) => {
+      if (!stamps.length || stamps[stamps.length - 1] <= cutoff) {
+        rateLimitStore.delete(k);
+      }
+    });
+  }
+  const recent = (rateLimitStore.get(key) || []).filter((t) => t > cutoff);
+  if (recent.length >= maxRequests) {
+    rateLimitStore.set(key, recent);
+    return false;
+  }
+  recent.push(now);
+  rateLimitStore.set(key, recent);
+  return true;
+}
 
 function getAuthSecret(): string {
   if (process.env.DMMC_AUTH_SECRET) return process.env.DMMC_AUTH_SECRET;
   if (process.env.JWT_SECRET_KEY) return process.env.JWT_SECRET_KEY;
+  if (process.env.VERCEL_PROJECT_ID) {
+    return crypto
+      .createHash('sha256')
+      .update(`ukis-p011-ephemeral:${process.env.VERCEL_PROJECT_ID}:${process.env.VERCEL_ORG_ID || 'local'}`)
+      .digest('hex');
+  }
   if (!g.__ukisHmacSecret) {
     g.__ukisHmacSecret = crypto.randomBytes(32).toString('hex');
   }
   return g.__ukisHmacSecret;
+}
+
+export function requireAdminClaims(authHeader: string | null): SignedTokenClaims | null {
+  const token = extractBearerToken(authHeader);
+  const claims = verifyAuthToken(token);
+  if (!claims || claims.role !== 'ADMIN') return null;
+  return claims;
 }
 
 export function signAuthToken(
@@ -209,9 +274,28 @@ export function extractBearerToken(authHeader: string | null): string | null {
   return match ? match[1].trim() : null;
 }
 
+export function normalizePhoneKey(phone: string): string {
+  const cleaned = phone.trim().replace(/[\s()-]/g, '');
+  if (!cleaned) return '';
+  if (!cleaned.startsWith('+') && /^\d{10}$/.test(cleaned)) {
+    return `+91${cleaned}`;
+  }
+  return cleaned;
+}
+
 export function hashPhone(phone: string): string {
-  const clean = phone.trim().replace(/[\s-]/g, '');
-  return crypto.createHash('sha256').update(clean).digest('hex');
+  const normalized = normalizePhoneKey(phone);
+  return crypto
+    .createHmac('sha256', `dpdp-phone-salt:${getAuthSecret()}`)
+    .update(normalized)
+    .digest('hex');
+}
+
+export function maskPhoneNumber(phone?: string): string {
+  if (!phone) return 'REDACTED';
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 4) return '******';
+  return `+91 ******${digits.slice(-4)}`;
 }
 
 function deriveAesKey(): Buffer {
@@ -254,181 +338,68 @@ function sha256Chain(prevHash: string, payload: string): string {
   return crypto.createHash('sha256').update(`${prevHash}|${payload}`).digest('hex');
 }
 
+function buildCanonicalShelters(nowIso: string): OpsShelterRecord[] {
+  return Object.entries(MOUNTAIN_STATIONS).map(([stationId, stn]) => {
+    const capMatch = stn.shelter.match(/Cap:\s*(\d+)/i);
+    const elevMatch = stn.shelter.match(/Elev:\s*(\d+)/i);
+    const capacity = capMatch ? parseInt(capMatch[1], 10) : 600;
+    const elevationM = elevMatch ? parseInt(elevMatch[1], 10) : stn.elev + 40;
+    const cleanName = stn.shelter.split('(')[0].trim();
+
+    return {
+      shelter_id: `UK-SH-${stationId.replace('UK-', '')}`,
+      name: cleanName,
+      district: stn.district,
+      address: `${stn.name}, ${stn.district} (${stn.evacRoute})`,
+      lat: Number((stn.lat + 0.012).toFixed(4)),
+      lon: Number((stn.lon + 0.012).toFixed(4)),
+      capacity,
+      capacity_total: capacity,
+      current_occupancy: 0,
+      elevation_m: elevationM,
+      is_live: false,
+      contact_person: `DDMA ${stn.district} Relief Desk`,
+      contact_phone: '1077',
+      helpline: '1077',
+      supplies_status: 'STANDBY_READY',
+      last_updated: nowIso,
+    };
+  });
+}
+
 function createInitialState(): PersistedOpsState {
   const nowIso = new Date().toISOString();
-  const h0 = sha256Chain('GENESIS_UKIS_P011_AUDIT_CHAIN', 'ISSUED_CAP_ALERT|dmmc_admin|Chamoli');
-  const h1 = sha256Chain(h0, 'TRIGGER_CELL_BROADCAST|dmmc_admin|Rudraprayag');
-  const h2 = sha256Chain(h1, 'CHAR_DHAM_HALT_DIRECTIVE|dmmc_admin|Pauri Garhwal');
+  const genesisPayload = 'SYSTEM_GENESIS_BOOT|system|Uttarakhand|UKIS P-011 Zero-Fabrication Operational Store initialized (13 districts)';
+  const h0 = sha256Chain('GENESIS_UKIS_P011_AUDIT_CHAIN', genesisPayload);
 
   return {
     checkInsByPhoneHash: {},
-    reports: [
-      {
-        report_id: 'REP-UK-2026-081',
-        district: 'Chamoli',
-        hazard_type: 'LANDSLIDE_SLOPE_FAILURE',
-        hazardType: 'LANDSLIDE_SLOPE_FAILURE',
-        category: 'ROAD_BLOCKED',
-        description: 'Boulders falling near Sirobagad bypass on NH-58. Road partially blocked on right lane.',
-        reporter_name: 'Gram Pradhan Kaleshwar',
-        reporter_phone: '+91 98765 43210',
-        latitude: 30.252,
-        longitude: 78.892,
-        lat: 30.252,
-        lon: 78.892,
-        timestamp: new Date(Date.now() - 1800_000).toISOString(),
-        submitted_at: new Date(Date.now() - 1800_000).toISOString(),
-        status: 'UNVERIFIED',
-        is_unverified: true,
-        verification_score: 0.92,
-      },
-      {
-        report_id: 'REP-UK-2026-082',
-        district: 'Rudraprayag',
-        hazard_type: 'FLASH_FLOOD_GLOF',
-        hazardType: 'FLASH_FLOOD_GLOF',
-        category: 'RIVER_SURGE',
-        description: 'Mandakini water level touching lower bathing ghat steps at Sonprayag. Siren audible.',
-        reporter_name: 'Apda Mitra Volunteer',
-        reporter_phone: '+91 98765 88214',
-        latitude: 30.635,
-        longitude: 78.995,
-        lat: 30.635,
-        lon: 78.995,
-        timestamp: new Date(Date.now() - 900_000).toISOString(),
-        submitted_at: new Date(Date.now() - 900_000).toISOString(),
-        status: 'UNVERIFIED',
-        is_unverified: true,
-        verification_score: 0.95,
-      },
-    ],
-    shelters: [
-      {
-        shelter_id: 'UK-SH-CHAM-01',
-        name: 'Joshimath GMVN High-Ground Complex',
-        district: 'Chamoli',
-        capacity: 1200,
-        current_occupancy: 340,
-        elevation_m: 1950,
-        is_live: true,
-        contact_person: 'GMVN Manager Joshimath',
-        contact_phone: '+91 94120 12345',
-        helpline: '01372-252107',
-        supplies_status: 'ADEQUATE',
-        last_updated: nowIso,
-      },
-      {
-        shelter_id: 'UK-SH-RUDR-01',
-        name: 'Guptkashi GIC Inter College Safe Ground',
-        district: 'Rudraprayag',
-        capacity: 800,
-        current_occupancy: 180,
-        elevation_m: 1480,
-        is_live: true,
-        contact_person: 'Principal GIC Guptkashi',
-        contact_phone: '+91 94120 54321',
-        helpline: '01364-233727',
-        supplies_status: 'ADEQUATE',
-        last_updated: nowIso,
-      },
-      {
-        shelter_id: 'UK-SH-UTTR-01',
-        name: 'Bhatwari Emergency Relief Camp',
-        district: 'Uttarkashi',
-        capacity: 650,
-        current_occupancy: 95,
-        elevation_m: 1250,
-        is_live: true,
-        contact_person: 'Tehsildar Bhatwari',
-        contact_phone: '+91 94120 67890',
-        helpline: '01374-222722',
-        supplies_status: 'ADEQUATE',
-        last_updated: nowIso,
-      },
-      {
-        shelter_id: 'UK-SH-PAUR-01',
-        name: 'HNB Garhwal University Srinagar Auditorium',
-        district: 'Pauri Garhwal',
-        capacity: 1500,
-        current_occupancy: 220,
-        elevation_m: 560,
-        is_live: true,
-        contact_person: 'Camp Commander SDRF Srinagar',
-        contact_phone: '+91 94120 98765',
-        helpline: '01368-221840',
-        supplies_status: 'ADEQUATE',
-        last_updated: nowIso,
-      },
-      {
-        shelter_id: 'UK-SH-NAIN-01',
-        name: 'Nainital Club High-Ridge Pavilion',
-        district: 'Nainital',
-        capacity: 500,
-        current_occupancy: 60,
-        elevation_m: 2080,
-        is_live: true,
-        contact_person: 'SDM Nainital Control Room',
-        contact_phone: '+91 94120 11223',
-        helpline: '05942-231178',
-        supplies_status: 'ADEQUATE',
-        last_updated: nowIso,
-      },
-      {
-        shelter_id: 'UK-SH-DEHR-01',
-        name: 'State Disaster Response Training Camp Shelter',
-        district: 'Dehradun',
-        capacity: 1200,
-        current_occupancy: 145,
-        elevation_m: 640,
-        is_live: true,
-        contact_person: 'SEOC Logistics Wing Dehradun',
-        contact_phone: '0135-2710334',
-        helpline: '0135-2710334',
-        supplies_status: 'ADEQUATE',
-        last_updated: nowIso,
-      },
-    ],
+    reports: [],
+    shelters: buildCanonicalShelters(nowIso),
     issuedAlerts: [],
     sensorOverrides: [],
     auditTrail: [
       {
-        id: 'AUDIT-LOG-101',
-        action: 'ISSUED_CAP_ALERT',
-        admin_user: 'dmmc_admin',
-        district: 'Chamoli',
-        details: 'Issued Flash Flood & GLOF Red Warning identifier IN-UK-DMMC-CHAMOLI-01 to state SEOC.',
-        timestamp: new Date(Date.now() - 3600_000).toISOString(),
-        ip_address: '10.244.18.2 (State Secretariat VPN)',
+        id: 'AUDIT-LOG-100',
+        audit_id: 'AUDIT-LOG-100',
+        action: 'SYSTEM_GENESIS_BOOT',
+        action_type: 'SYSTEM_GENESIS_BOOT',
+        admin_user: 'system',
+        district: 'Uttarakhand',
+        target_id: 'ALL_13_DISTRICTS',
+        details: 'UKIS P-011 Zero-Fabrication Operational Store initialized (13 districts).',
+        timestamp: nowIso,
+        ip_address: 'USDMA SEOC Runtime',
         previous_hash: 'GENESIS_UKIS_P011_AUDIT_CHAIN',
         current_hash: h0,
-      },
-      {
-        id: 'AUDIT-LOG-102',
-        action: 'TRIGGER_CELL_BROADCAST',
-        admin_user: 'dmmc_admin',
-        district: 'Rudraprayag',
-        details: 'Broadcast 3GPP TS 23.041 Channel 4370 alert to Sonprayag and Gaurikund cells.',
-        timestamp: new Date(Date.now() - 7200_000).toISOString(),
-        ip_address: '10.244.18.2 (State Secretariat VPN)',
-        previous_hash: h0,
-        current_hash: h1,
-      },
-      {
-        id: 'AUDIT-LOG-103',
-        action: 'CHAR_DHAM_HALT_DIRECTIVE',
-        admin_user: 'dmmc_admin',
-        district: 'Pauri Garhwal',
-        details: 'Issued traffic diversion order at Srinagar barrier for NH-58 Sirobagad sector.',
-        timestamp: new Date(Date.now() - 14400_000).toISOString(),
-        ip_address: '10.244.18.2 (State Secretariat VPN)',
-        previous_hash: h1,
-        current_hash: h2,
       },
     ],
     sosDispatches: [],
     userProfiles: {},
     smsSubscribers: {},
     smsDispatches: [],
+    authorityCallLogs: [],
+    cellBroadcastCount: 0,
   };
 }
 
@@ -441,6 +412,11 @@ export function getOpsState(): PersistedOpsState {
         if (parsed && Array.isArray(parsed.shelters) && Array.isArray(parsed.auditTrail)) {
           parsed.smsSubscribers = parsed.smsSubscribers || {};
           parsed.smsDispatches = parsed.smsDispatches || [];
+          parsed.authorityCallLogs = parsed.authorityCallLogs || [];
+          parsed.cellBroadcastCount = typeof parsed.cellBroadcastCount === 'number' ? parsed.cellBroadcastCount : 0;
+          if (parsed.shelters.length < 13 || typeof parsed.shelters[0]?.lat !== 'number') {
+            parsed.shelters = buildCanonicalShelters(new Date().toISOString());
+          }
           g.__ukisOpsState = parsed as PersistedOpsState;
           return g.__ukisOpsState;
         }
@@ -457,7 +433,9 @@ export function persistOpsState(): void {
   const state = getOpsState();
   try {
     const storeFile = getStoreFilePath();
-    fs.writeFileSync(storeFile, JSON.stringify(state), 'utf8');
+    const tmpFile = `${storeFile}.${process.pid}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(state), 'utf8');
+    fs.renameSync(tmpFile, storeFile);
   } catch {
     // Non-fatal in read-only edge runtimes
   }
@@ -472,11 +450,15 @@ export function appendAuditEntry(
 ): OpsAuditEntry {
   const state = getOpsState();
   const prevHash = state.auditTrail[0]?.current_hash || 'GENESIS_UKIS_P011_AUDIT_CHAIN';
+  const entryId = `AUDIT-LOG-${100 + state.auditTrail.length + 1}`;
   const entry: OpsAuditEntry = {
-    id: `AUDIT-LOG-${100 + state.auditTrail.length + 1}`,
+    id: entryId,
+    audit_id: entryId,
     action,
+    action_type: action,
     admin_user: adminUser,
     district,
+    target_id: district,
     details,
     timestamp: new Date().toISOString(),
     ip_address: ipAddress,
@@ -484,6 +466,9 @@ export function appendAuditEntry(
     current_hash: sha256Chain(prevHash, `${action}|${adminUser}|${district}|${details}`),
   };
   state.auditTrail.unshift(entry);
+  if (state.auditTrail.length > 500) {
+    state.auditTrail = state.auditTrail.slice(0, 500);
+  }
   persistOpsState();
   return entry;
 }

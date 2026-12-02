@@ -336,10 +336,11 @@ def generate_cap_and_vernacular_feeds(incident_id: str = Query(..., json_schema_
     """
     timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     
+    from xml.sax.saxutils import escape as xml_escape
     # Standard Common Alerting Protocol XML compilation structure
     cap_xml_structure = f"""<?xml version="1.0" encoding="UTF-8"?>
 <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
-  <identifier>{incident_id}</identifier>
+  <identifier>{xml_escape(str(incident_id))}</identifier>
   <sender>in.gov.usdma.eoc-monitors</sender>
   <sent>{timestamp}</sent>
   <status>Actual</status>
@@ -608,7 +609,7 @@ class BulletinPayload(BaseModel):
     severity: str = "WARNING"
 
 
-@router.get("/stations", tags=["EFAS Stations"])
+@router.get("/efas/stations", tags=["EFAS Stations"])
 def list_stations():
     """
     Returns all monitoring stations with current level + computed severity.
@@ -681,11 +682,13 @@ def export_station_csv(station_id: str):
             round(max(0.0, 5.0 + (24 - h) * 2.5), 1)
         ])
         
+    import re as _re
+    safe_station_id = _re.sub(r"[^A-Za-z0-9_-]", "", str(station_id)) or "station"
     output.seek(0)
     return StreamingResponse(
         iter([output.getvalue()]),
         media_type="text/csv",
-        headers={"Content-Disposition": f"attachment; filename=telemetry_{station_id}.csv"}
+        headers={"Content-Disposition": f"attachment; filename=telemetry_{safe_station_id}.csv"}
     )
 
 

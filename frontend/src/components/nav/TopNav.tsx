@@ -100,7 +100,7 @@ export function TopNav({ onOpenDrawer, hasActiveAlerts = false }: TopNavProps) {
       <div className="h-1 w-full bg-gradient-to-r from-[#FF9933] via-[#FFFFFF] to-[#138808]" />
 
       {/* GIGW 3.0 Accessibility & State Helpline Bar */}
-      <div className="bg-slate-950 text-white text-[11px] px-4 sm:px-6 py-1 flex items-center justify-between font-mono border-b border-slate-800">
+      <div className="bg-slate-950 text-white text-[11px] px-4 sm:px-6 py-1.5 flex flex-wrap items-center justify-between gap-y-1 gap-x-3 font-mono border-b border-slate-800">
         <div className="flex items-center gap-3">
           <span className="hidden sm:inline text-slate-300 font-bold">STATE EMERGENCY HELPLINES:</span>
           <div className="flex items-center gap-2 text-xs">

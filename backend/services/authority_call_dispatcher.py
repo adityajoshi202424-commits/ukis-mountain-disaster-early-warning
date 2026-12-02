@@ -274,13 +274,16 @@ class AuthorityCallDispatcher:
 
     def generate_twiml_response(self, text_en: str, text_hi: str) -> str:
         """Generates standard TwiML XML response for Twilio Voice IVR calling."""
+        from xml.sax.saxutils import escape as xml_escape
+        safe_en = xml_escape(str(text_en))
+        safe_hi = xml_escape(str(text_hi))
         return (
             f'<?xml version="1.0" encoding="UTF-8"?>\n'
             f'<Response>\n'
             f'    <Gather numDigits="1" action="/api/v1/authorities/call-gather" method="POST">\n'
-            f'        <Say language="en-IN" voice="Polly.Aditi">{text_en}</Say>\n'
+            f'        <Say language="en-IN" voice="Polly.Aditi">{safe_en}</Say>\n'
             f'        <Pause length="1"/>\n'
-            f'        <Say language="hi-IN" voice="Polly.Aditi">{text_hi}</Say>\n'
+            f'        <Say language="hi-IN" voice="Polly.Aditi">{safe_hi}</Say>\n'
             f'    </Gather>\n'
             f'    <Say language="en-IN">No input received. Dispatch logged. Please check SEOC console.</Say>\n'
             f'</Response>'

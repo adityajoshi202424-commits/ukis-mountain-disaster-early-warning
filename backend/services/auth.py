@@ -38,9 +38,10 @@ security_bearer = HTTPBearer(auto_error=False)
 # ---------------------------------------------------------------------------
 
 def hash_password(password: str, salt: Optional[str] = None) -> str:
-    """PBKDF2-HMAC-SHA256 password hashing."""
+    """PBKDF2-HMAC-SHA256 password hashing with cryptographically secure random salt."""
     if salt is None:
-        salt = base64.b64encode(hashlib.sha256(str(time.time()).encode()).digest()[:16]).decode()
+        import secrets
+        salt = base64.b64encode(secrets.token_bytes(16)).decode()
     key = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100000)
     return f"{salt}${base64.b64encode(key).decode()}"
 

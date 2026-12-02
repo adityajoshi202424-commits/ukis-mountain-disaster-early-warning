@@ -30,8 +30,9 @@ class ResilientCacheEngine:
     In-memory / Redis-compatible cache with emergency priority bypass.
     """
 
-    def __init__(self, default_ttl_seconds: Optional[int] = None):
+    def __init__(self, default_ttl_seconds: Optional[int] = None, max_entries: int = 512):
         self.default_ttl = default_ttl_seconds or indian_env.cache_ttl_seconds
+        self.max_entries = max_entries
         self._store: Dict[str, CachedEntry] = {}
         self._hits = 0
         self._misses = 0
@@ -79,6 +80,14 @@ class ResilientCacheEngine:
         """Sets cached value with explicit or default TTL."""
         ttl = ttl_seconds if ttl_seconds is not None else self.default_ttl
         now = time.time()
+        if len(self._store) >= self.max_entries and key not in self._store:
+            # Evict expired first, then oldest created entry
+            expired_keys = [k for k, v in self._store.items() if now > v.expires_at]
+            for ek in expired_keys:
+                self._store.pop(ek, None)
+            if len(self._store) >= self.max_entries:
+                oldest_key = min(self._store, key=lambda k: self._store[k].created_at)
+                self._store.pop(oldest_key, None)
         self._store[key] = CachedEntry(
             key=key,
             value=value,

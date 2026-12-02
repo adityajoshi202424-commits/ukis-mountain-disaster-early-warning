@@ -97,9 +97,21 @@ async def infer_landslide_risk(features: LandslideFeatures):
 
 @router.get("/risk/landslide/terrain")
 async def terrain_features_from_dem(latitude: float, longitude: float, dem_path: str):
-    """Derive slope/aspect/elevation from a configured real DEM artifact."""
+    """Derive slope/aspect/elevation from a configured real DEM artifact inside data_cache."""
+    from pathlib import Path
+    allowed_root = (Path(__file__).resolve().parents[3] / "data_cache").resolve()
     try:
-        return extract_terrain_features(dem_path, latitude, longitude)
+        candidate = Path(dem_path)
+        resolved = candidate.resolve() if candidate.is_absolute() else (allowed_root / candidate).resolve()
+    except Exception as error:
+        raise HTTPException(status_code=400, detail="Invalid DEM path") from error
+    if not str(resolved).startswith(str(allowed_root)) or resolved.suffix.lower() not in {".tif", ".tiff", ".vrt"}:
+        raise HTTPException(
+            status_code=400,
+            detail="DEM path must resolve to a .tif/.tiff/.vrt file within the server data_cache directory.",
+        )
+    try:
+        return extract_terrain_features(str(resolved), latitude, longitude)
     except TerrainSourceUnavailable as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
 

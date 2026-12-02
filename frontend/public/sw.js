@@ -1,10 +1,10 @@
 /**
- * UKIS Mountain Disaster Early-Warning Service Worker
+ * UKIS Mountain Disaster Early-Warning Service Worker (v4)
  * Offline Resilience & Web Push for iOS & Android
- * Works during complete data failure & cellular packet blackout
+ * Strictly caches same-origin public pages/assets only (never admin APIs or third-party tile bloat).
  */
 
-const CACHE_NAME = 'ukis-emergency-offline-v1';
+const CACHE_NAME = 'ukis-emergency-offline-v4';
 const CRITICAL_OFFLINE_ASSETS = [
   '/',
   '/guidebook',
@@ -12,7 +12,6 @@ const CRITICAL_OFFLINE_ASSETS = [
   '/manifest.json',
 ];
 
-// Offline emergency fallback payload
 const OFFLINE_EMERGENCY_STATE = {
   status: 'OFFLINE_SURVIVAL_MODE',
   message: 'Cellular data or grid power unreachable. Serving cached mountain disaster survival protocols.',
@@ -23,65 +22,77 @@ const OFFLINE_EMERGENCY_STATE = {
     ambulance: '108',
   },
   evacuation_rules: [
-    'Move immediately to designated high ground above 1900m contour line.',
+    'Move immediately to designated high ground above local riverbed level.',
     'Vacate all riverbed transit corridors (Alaknanda, Bhagirathi, Mandakini, Dhauliganga, Kali).',
     'Do not attempt to cross flooded causeways or swollen mountain torrents.',
     'Conserve mobile battery: switch to 2G plain-text SMS mode.',
   ],
 };
 
-// Install Event: Cache critical emergency pages and offline assets
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      console.log('[UKIS SW] Pre-caching critical disaster assets for offline iOS/Android use');
-      return cache.addAll(CRITICAL_OFFLINE_ASSETS);
-    }).then(() => self.skipWaiting())
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(CRITICAL_OFFLINE_ASSETS))
+      .then(() => self.skipWaiting())
   );
 });
 
-// Activate Event: Clean up stale caches
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
-        keys.map((key) => {
-          if (key !== CACHE_NAME) {
-            console.log('[UKIS SW] Removing stale cache:', key);
-            return caches.delete(key);
-          }
-        })
-      );
-    }).then(() => self.clients.claim())
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys.map((key) => {
+            if (key !== CACHE_NAME) {
+              return caches.delete(key);
+            }
+          })
+        )
+      )
+      .then(() => self.clients.claim())
   );
 });
 
-// Fetch Event: Network-first with aggressive offline cache fallback
 self.addEventListener('fetch', (event) => {
-  // Pass through non-GET requests
   if (event.request.method !== 'GET') return;
+
+  let reqUrl;
+  try {
+    reqUrl = new URL(event.request.url);
+  } catch {
+    return;
+  }
+
+  // Only intercept same-origin HTTP(S) requests; skip chrome-extension:// and third-party tiles
+  if (reqUrl.origin !== self.location.origin) return;
+
+  const isAdminApi = reqUrl.pathname.startsWith('/api/v1/admin/') || reqUrl.pathname.startsWith('/api/v1/mountain/auth/');
+  const isApi = reqUrl.pathname.startsWith('/api/');
 
   event.respondWith(
     fetch(event.request)
       .then((networkResponse) => {
-        // Cache successful responses for offline use
-        if (networkResponse && networkResponse.status === 200) {
+        const cacheControl = networkResponse.headers.get('cache-control') || '';
+        const shouldCache =
+          networkResponse &&
+          networkResponse.status === 200 &&
+          networkResponse.type === 'basic' &&
+          !isAdminApi &&
+          !isApi &&
+          !cacheControl.includes('no-store');
+
+        if (shouldCache) {
           const responseToCache = networkResponse.clone();
           caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseToCache);
+            cache.put(event.request, responseToCache).catch(() => {});
           });
         }
         return networkResponse;
       })
       .catch(async () => {
-        // Network failed (no mobile data, power failure, or airplane mode)
-        const cachedResponse = await caches.match(event.request);
-        if (cachedResponse) {
-          return cachedResponse;
-        }
-
-        // Return 503 offline JSON for uncached API requests so clients retain their localStorage alert cache
-        if (event.request.url.includes('/api/')) {
+        if (isApi) {
           return new Response(JSON.stringify(OFFLINE_EMERGENCY_STATE), {
             headers: { 'Content-Type': 'application/json' },
             status: 503,
@@ -89,16 +100,25 @@ self.addEventListener('fetch', (event) => {
           });
         }
 
-        // Return fallback to offline guidebook
-        return caches.match('/guidebook');
+        const cachedResponse = await caches.match(event.request);
+        if (cachedResponse) return cachedResponse;
+
+        if (event.request.mode === 'navigate') {
+          const offlineGuide = await caches.match('/guidebook');
+          if (offlineGuide) return offlineGuide;
+        }
+
+        return new Response('Offline — resource not cached.', {
+          status: 503,
+          headers: { 'Content-Type': 'text/plain' },
+        });
       })
   );
 });
 
-// Push Notification Event: High-Priority Emergency Alert for iOS & Android
 self.addEventListener('push', (event) => {
   let alertData = {
-    title: '🚨 CRITICAL FLASH FLOOD WARNING (USDMA)',
+    title: 'CRITICAL FLASH FLOOD WARNING (USDMA)',
     body: 'Evacuate riverbed settlements immediately to designated high-ground shelters. Dial 112 for rescue.',
     url: '/',
     tag: 'critical-emergency-warning',
@@ -108,7 +128,7 @@ self.addEventListener('push', (event) => {
     if (event.data) {
       alertData = Object.assign(alertData, event.data.json());
     }
-  } catch (e) {
+  } catch {
     if (event.data) alertData.body = event.data.text();
   }
 
@@ -118,28 +138,21 @@ self.addEventListener('push', (event) => {
     badge: '/icon.svg',
     tag: alertData.tag || 'disaster-alert',
     renotify: true,
-    requireInteraction: true, // Remains on screen until user interacts
-    vibrate: [500, 200, 500, 200, 1000], // Statutory emergency vibration pattern
+    requireInteraction: true,
+    vibrate: [500, 200, 500, 200, 1000],
     data: { url: alertData.url || '/' },
     actions: [
       { action: 'shelter', title: 'Find Safe Shelter' },
-      { action: 'call112', title: 'Call SOS 112' },
+      { action: 'home', title: 'Open Live Alerts' },
     ],
   };
 
-  event.waitUntil(
-    self.registration.showNotification(alertData.title, notificationOptions)
-  );
+  event.waitUntil(self.registration.showNotification(alertData.title, notificationOptions));
 });
 
-// Notification Click Event
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  if (event.action === 'call112') {
-    clients.openWindow('tel:112');
-  } else if (event.action === 'shelter') {
-    clients.openWindow('/shelters');
-  } else {
-    clients.openWindow(event.notification.data?.url || '/');
-  }
+  const targetUrl =
+    event.action === 'shelter' ? '/shelters' : event.notification.data?.url || '/';
+  event.waitUntil(self.clients.openWindow(targetUrl));
 });

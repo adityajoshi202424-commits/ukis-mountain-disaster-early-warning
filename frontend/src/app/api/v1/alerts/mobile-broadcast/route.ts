@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { appendAuditEntry } from '@/lib/ops_store';
+import { appendAuditEntry, checkRateLimit, getOpsState, persistOpsState } from '@/lib/ops_store';
 
 export const runtime = 'nodejs';
 
@@ -8,6 +8,10 @@ export const runtime = 'nodejs';
  * 3GPP TS 23.041 & C-DOT Pan-India Cell Broadcast Alert System (CBAS) Engine
  */
 export async function POST(req: NextRequest) {
+  const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'cb';
+  if (!checkRateLimit(`cell-broadcast:${clientIp}`, 15, 60_000)) {
+    return NextResponse.json({ error: 'Cell broadcast rate limit reached.' }, { status: 429 });
+  }
   try {
     const body = await req.json().catch(() => ({}));
     const district = body.district || 'Chamoli';
@@ -24,6 +28,10 @@ export async function POST(req: NextRequest) {
       'gbm-IN': `[UKIS गढ़वळि चेतावनी - ${district}] नदी म बाढ़ कु भारी खतरा च! सब लोग तुरंत डांडू (ऊंची जगह) तरफ जावा। नदी किनार से दूर रवा।`,
       'kfy-IN': `[UKIS कुमाऊँनी चेतावनी - ${district}] नदी म बाढ़ आबैक खतरा छू! तुमें तुरंत उचाई वाल ठौर जाव। नदीक तीर जन रया।`,
     };
+
+    const opsState = getOpsState();
+    opsState.cellBroadcastCount = (opsState.cellBroadcastCount || 0) + 1;
+    persistOpsState();
 
     appendAuditEntry(
       'TRIGGER_CELL_BROADCAST',
