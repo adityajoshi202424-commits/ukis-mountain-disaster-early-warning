@@ -18,6 +18,10 @@ export interface LiveWeatherSnapshot {
   rain24h_mm: number | null;
   rain48h_mm: number | null;
   peakRain_mm_hr: number | null;
+  forecastRainNext6h_mm: number | null;
+  forecastPeakRainNext6h_mm_hr: number | null;
+  forecastRainNext24h_mm: number | null;
+  forecastMaxFreezingLevelNext24h_m: number | null;
   soilMoistPct: number | null;
   freezingLevelM: number | null;
   surfacePressureHpa: number | null;
@@ -175,10 +179,19 @@ function parseOpenMeteoBlock(d: any): LiveWeatherSnapshot {
 
   const past24 = precipArr.slice(start24, endExclusive).filter((v): v is number => typeof v === 'number');
   const past48 = precipArr.slice(start48, endExclusive).filter((v): v is number => typeof v === 'number');
+  const next6 = precipArr.slice(endExclusive, endExclusive + 6).filter((v): v is number => typeof v === 'number');
+  const next24 = precipArr.slice(endExclusive, endExclusive + 24).filter((v): v is number => typeof v === 'number');
+  const next24Freezing = freezingArr
+    .slice(endExclusive, endExclusive + 24)
+    .filter((v): v is number => typeof v === 'number');
 
   const rain24h = past24.length ? Math.round(past24.reduce((a, b) => a + b, 0) * 10) / 10 : null;
   const rain48h = past48.length ? Math.round(past48.reduce((a, b) => a + b, 0) * 10) / 10 : null;
   const peakRain = past24.length ? Math.round(Math.max(...past24) * 10) / 10 : null;
+  const forecastRainNext6h = next6.length ? Math.round(next6.reduce((a, b) => a + b, 0) * 10) / 10 : null;
+  const forecastPeakNext6h = next6.length ? Math.round(Math.max(...next6) * 10) / 10 : null;
+  const forecastRainNext24h = next24.length ? Math.round(next24.reduce((a, b) => a + b, 0) * 10) / 10 : null;
+  const forecastMaxFreezing24h = next24Freezing.length ? Math.round(Math.max(...next24Freezing)) : null;
 
   const pickAtOrBefore = (arr: Array<number | null>): number | null => {
     if (arr.length === 0) return null;
@@ -201,6 +214,10 @@ function parseOpenMeteoBlock(d: any): LiveWeatherSnapshot {
     rain24h_mm: rain24h,
     rain48h_mm: rain48h,
     peakRain_mm_hr: peakRain,
+    forecastRainNext6h_mm: forecastRainNext6h,
+    forecastPeakRainNext6h_mm_hr: forecastPeakNext6h,
+    forecastRainNext24h_mm: forecastRainNext24h,
+    forecastMaxFreezingLevelNext24h_m: forecastMaxFreezing24h,
     soilMoistPct: typeof soilRaw === 'number' ? Math.min(100, Math.round(soilRaw * 200)) : null,
     freezingLevelM: typeof freezingRaw === 'number' ? freezingRaw : null,
     surfacePressureHpa: typeof current.surface_pressure === 'number' ? current.surface_pressure : null,
@@ -218,6 +235,10 @@ function emptyWeatherSnapshot(error: string): LiveWeatherSnapshot {
     rain24h_mm: null,
     rain48h_mm: null,
     peakRain_mm_hr: null,
+    forecastRainNext6h_mm: null,
+    forecastPeakRainNext6h_mm_hr: null,
+    forecastRainNext24h_mm: null,
+    forecastMaxFreezingLevelNext24h_m: null,
     soilMoistPct: null,
     freezingLevelM: null,
     surfacePressureHpa: null,
@@ -261,7 +282,7 @@ export async function fetchBatchOpenMeteo(
       `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}` +
       `&current=temperature_2m,precipitation,surface_pressure,wind_speed_10m` +
       `&hourly=precipitation,freezing_level_height,soil_moisture_0_to_7cm,snow_depth` +
-      `&wind_speed_unit=ms&forecast_days=1&past_days=2&timezone=Asia/Kolkata`;
+      `&wind_speed_unit=ms&forecast_days=2&past_days=2&timezone=Asia/Kolkata`;
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS), cache: 'no-store' });
       if (!res.ok) {

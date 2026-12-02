@@ -504,12 +504,6 @@ export default function ActiveAlertsLandingPage() {
                 <span>Launch HIM-KAVACH</span>
                 <ChevronRight className="w-4 h-4" />
               </Link>
-              <Link
-                href="/admin"
-                className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold text-xs sm:text-sm transition-all border border-slate-600"
-              >
-                <span>SEOC Admin Console</span>
-              </Link>
             </div>
           </div>
         </div>

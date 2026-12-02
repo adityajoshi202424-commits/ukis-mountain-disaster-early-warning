@@ -46,8 +46,8 @@ export default function DmmcAdminOpsPortal() {
   // Authentication state
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [adminUser, setAdminUser] = useState<string>('');
-  const [loginUsername, setLoginUsername] = useState('dmmc_admin');
-  const [loginPassword, setLoginPassword] = useState('DMMC_Uk_Gov_2026!');
+  const [loginUsername, setLoginUsername] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loadingAuth, setLoadingAuth] = useState(false);
 
@@ -170,33 +170,6 @@ export default function DmmcAdminOpsPortal() {
       localStorage.setItem('dmmc_admin_user', data.username);
     } catch (err: any) {
       setLoginError(err.message || 'Authentication error');
-    } finally {
-      setLoadingAuth(false);
-    }
-  };
-
-  const handleQuickLogin = async () => {
-    setLoadingAuth(true);
-    setLoginError(null);
-    try {
-      const demoUser = 'dmmc_admin';
-      const demoPass = 'DMMC_Uk_Gov_2026!';
-      const res = await fetch(`${API_BASE}/api/v1/admin/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: demoUser, password: demoPass }),
-      });
-      if (!res.ok) {
-        const errBody = await res.json().catch(() => ({}));
-        throw new Error(errBody.error || errBody.detail || 'Demo authentication failed');
-      }
-      const data = await res.json();
-      setAuthToken(data.access_token);
-      setAdminUser(data.username || demoUser);
-      localStorage.setItem('dmmc_admin_jwt', data.access_token);
-      localStorage.setItem('dmmc_admin_user', data.username || demoUser);
-    } catch (err: any) {
-      setLoginError(err.message || 'Demo login failed');
     } finally {
       setLoadingAuth(false);
     }
@@ -615,21 +588,11 @@ export default function DmmcAdminOpsPortal() {
               <Lock className="w-4 h-4" />
               <span>{loadingAuth ? 'Verifying Credentials...' : 'Authorize Control Room Access'}</span>
             </button>
-
-            <button
-              type="button"
-              onClick={handleQuickLogin}
-              className="w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-lg text-xs uppercase tracking-wider transition-colors flex items-center justify-center gap-2 shadow-sm"
-            >
-              <CheckCircle2 className="w-4 h-4 text-emerald-200" />
-              <span>⚡ One-Click Enter Control Room (Institutional Demo)</span>
-            </button>
           </form>
 
-          <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600 space-y-1 font-mono">
-            <div className="font-bold text-slate-800 font-sans">Local Testing Institutional Credentials:</div>
-            <div>Username: <span className="text-blue-900 font-bold">dmmc_admin</span></div>
-            <div>Password: <span className="text-blue-900 font-bold">DMMC_Uk_Gov_2026!</span></div>
+          <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600 space-y-1">
+            <div className="font-bold text-slate-800">Authorized USDMA / SEOC Personnel Only</div>
+            <div>Use your assigned Officer ID &amp; Operations Password configured in environment security policy.</div>
           </div>
         </div>
       </div>
@@ -680,11 +643,10 @@ export default function DmmcAdminOpsPortal() {
         <div className="max-w-7xl mx-auto mt-3 flex overflow-x-auto gap-1 border-t border-slate-200 pt-2 text-xs font-semibold scrollbar-none">
           <button
             onClick={() => setActiveTab('feeds')}
-            className={`px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition ${
-              activeTab === 'feeds'
-                ? 'bg-red-700 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
+            className={`px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition ${activeTab === 'feeds'
+              ? 'bg-red-700 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
           >
             <Activity className="w-3.5 h-3.5" />
             <span>1. Feed Health &amp; Staleness</span>
@@ -692,11 +654,10 @@ export default function DmmcAdminOpsPortal() {
 
           <button
             onClick={() => setActiveTab('issuance')}
-            className={`px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition ${
-              activeTab === 'issuance'
-                ? 'bg-red-700 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
+            className={`px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition ${activeTab === 'issuance'
+              ? 'bg-red-700 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
           >
             <Send className="w-3.5 h-3.5" />
             <span>2. Manual Issuance &amp; Sensor Override</span>
@@ -704,11 +665,10 @@ export default function DmmcAdminOpsPortal() {
 
           <button
             onClick={() => setActiveTab('reports')}
-            className={`px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition ${
-              activeTab === 'reports'
-                ? 'bg-red-700 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
+            className={`px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition ${activeTab === 'reports'
+              ? 'bg-red-700 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
           >
             <AlertTriangle className="w-3.5 h-3.5" />
             <span>3. Hazard Reports Review ({reportQueue.length})</span>
@@ -716,11 +676,10 @@ export default function DmmcAdminOpsPortal() {
 
           <button
             onClick={() => setActiveTab('metrics')}
-            className={`px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition ${
-              activeTab === 'metrics'
-                ? 'bg-red-700 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
+            className={`px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition ${activeTab === 'metrics'
+              ? 'bg-red-700 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
           >
             <Radio className="w-3.5 h-3.5" />
             <span>4. 5-Channel Delivery Stats</span>
@@ -728,11 +687,10 @@ export default function DmmcAdminOpsPortal() {
 
           <button
             onClick={() => setActiveTab('shelters')}
-            className={`px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition ${
-              activeTab === 'shelters'
-                ? 'bg-red-700 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
+            className={`px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition ${activeTab === 'shelters'
+              ? 'bg-red-700 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
           >
             <Building className="w-3.5 h-3.5" />
             <span>5. Shelter Occupancy Live Tracking</span>
@@ -740,11 +698,10 @@ export default function DmmcAdminOpsPortal() {
 
           <button
             onClick={() => setActiveTab('audit')}
-            className={`px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition ${
-              activeTab === 'audit'
-                ? 'bg-red-700 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
+            className={`px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition ${activeTab === 'audit'
+              ? 'bg-red-700 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
           >
             <FileText className="w-3.5 h-3.5" />
             <span>6. Tamper-Evident Audit Trail</span>
@@ -752,11 +709,10 @@ export default function DmmcAdminOpsPortal() {
 
           <button
             onClick={() => setActiveTab('authorities')}
-            className={`px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition ${
-              activeTab === 'authorities'
-                ? 'bg-red-700 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
+            className={`px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition ${activeTab === 'authorities'
+              ? 'bg-red-700 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
           >
             <PhoneCall className="w-3.5 h-3.5" />
             <span>7. Authority Voice Escalation &amp; Call Logs</span>
@@ -839,13 +795,12 @@ export default function DmmcAdminOpsPortal() {
               {adapters.map((ad) => (
                 <div
                   key={ad.adapter_id}
-                  className={`p-4 rounded-xl border flex flex-col justify-between space-y-3 shadow-sm bg-white hover:border-slate-300 transition-all ${
-                    ad.status === 'ONLINE'
-                      ? 'border-emerald-200'
-                      : ad.status === 'STALE'
+                  className={`p-4 rounded-xl border flex flex-col justify-between space-y-3 shadow-sm bg-white hover:border-slate-300 transition-all ${ad.status === 'ONLINE'
+                    ? 'border-emerald-200'
+                    : ad.status === 'STALE'
                       ? 'border-amber-300 bg-amber-50/40'
                       : 'border-slate-200'
-                  }`}
+                    }`}
                 >
                   <div className="space-y-1">
                     <div className="flex items-center justify-between">
@@ -853,13 +808,12 @@ export default function DmmcAdminOpsPortal() {
                         {ad.category}
                       </span>
                       <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                          ad.status === 'ONLINE'
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                            : ad.status === 'STALE'
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold border ${ad.status === 'ONLINE'
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                          : ad.status === 'STALE'
                             ? 'bg-amber-50 text-amber-800 border-amber-300'
                             : 'bg-slate-100 text-slate-600 border-slate-300'
-                        }`}
+                          }`}
                       >
                         {ad.status}
                       </span>
@@ -961,11 +915,10 @@ export default function DmmcAdminOpsPortal() {
                               prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]
                             );
                           }}
-                          className={`px-2.5 py-1 rounded text-xs font-semibold transition shadow-sm ${
-                            selected
-                              ? 'bg-red-700 text-white'
-                              : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
-                          }`}
+                          className={`px-2.5 py-1 rounded text-xs font-semibold transition shadow-sm ${selected
+                            ? 'bg-red-700 text-white'
+                            : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
+                            }`}
                         >
                           {d}
                         </button>
@@ -1358,11 +1311,10 @@ export default function DmmcAdminOpsPortal() {
                       </div>
                     </div>
                     <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                        sh.is_live
-                          ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
-                          : 'bg-slate-100 text-slate-600 border-slate-300'
-                      }`}
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold border ${sh.is_live
+                        ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
+                        : 'bg-slate-100 text-slate-600 border-slate-300'
+                        }`}
                     >
                       {sh.is_live ? 'LIVE TELEMETRY' : 'STATIC CAPACITY'}
                     </span>
@@ -1811,11 +1763,10 @@ export default function DmmcAdminOpsPortal() {
 
                   {subscriberBroadcastResult && (
                     <div
-                      className={`p-3 rounded-lg text-xs border ${
-                        subscriberBroadcastResult.error
-                          ? 'bg-red-50 border-red-300 text-red-900'
-                          : 'bg-indigo-50 border-indigo-200 text-indigo-950'
-                      }`}
+                      className={`p-3 rounded-lg text-xs border ${subscriberBroadcastResult.error
+                        ? 'bg-red-50 border-red-300 text-red-900'
+                        : 'bg-indigo-50 border-indigo-200 text-indigo-950'
+                        }`}
                     >
                       {subscriberBroadcastResult.error ? (
                         <strong>{subscriberBroadcastResult.error}</strong>
@@ -1942,32 +1893,31 @@ export default function DmmcAdminOpsPortal() {
                         statusText.includes('DELIVERED') ||
                         statusText.includes('COMPLETED');
                       return (
-                      <tr key={log.call_id || log.dispatched_at} className="hover:bg-slate-50">
-                        <td className="py-2.5 px-3 text-slate-700 font-bold">{log.call_id || 'CALL'}</td>
-                        <td className="py-2.5 px-3 text-slate-500 font-sans">
-                          {new Date(log.dispatched_at || log.timestamp || Date.now()).toLocaleString('en-IN')}
-                        </td>
-                        <td className="py-2.5 px-3 text-slate-900 font-sans font-semibold">
-                          {log.officer_name || log.recipient_name || 'Authority Officer'} ({log.agency || log.designation || 'SEOC'})
-                        </td>
-                        <td className="py-2.5 px-3 text-slate-700">{log.target_phone || log.phone_number || '1077'}</td>
-                        <td className="py-2.5 px-3 font-bold text-red-600">{log.severity_tier || 'CRITICAL'}</td>
-                        <td className="py-2.5 px-3 text-slate-600">{log.call_channel || 'IVR'}</td>
-                        <td className="py-2.5 px-3">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              isConnected
+                        <tr key={log.call_id || log.dispatched_at} className="hover:bg-slate-50">
+                          <td className="py-2.5 px-3 text-slate-700 font-bold">{log.call_id || 'CALL'}</td>
+                          <td className="py-2.5 px-3 text-slate-500 font-sans">
+                            {new Date(log.dispatched_at || log.timestamp || Date.now()).toLocaleString('en-IN')}
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-900 font-sans font-semibold">
+                            {log.officer_name || log.recipient_name || 'Authority Officer'} ({log.agency || log.designation || 'SEOC'})
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-700">{log.target_phone || log.phone_number || '1077'}</td>
+                          <td className="py-2.5 px-3 font-bold text-red-600">{log.severity_tier || 'CRITICAL'}</td>
+                          <td className="py-2.5 px-3 text-slate-600">{log.call_channel || 'IVR'}</td>
+                          <td className="py-2.5 px-3">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold ${isConnected
                                 ? 'bg-emerald-50 border border-emerald-300 text-emerald-800'
                                 : 'bg-amber-50 border border-amber-300 text-amber-900'
-                            }`}
-                          >
-                            {statusText}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-emerald-700 font-bold">
-                          {log.acknowledgment_dtmf ? `Digit [${log.acknowledgment_dtmf}] Verified` : 'Pending'}
-                        </td>
-                      </tr>
+                                }`}
+                            >
+                              {statusText}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-emerald-700 font-bold">
+                            {log.acknowledgment_dtmf ? `Digit [${log.acknowledgment_dtmf}] Verified` : 'Pending'}
+                          </td>
+                        </tr>
                       );
                     })}
                   </tbody>

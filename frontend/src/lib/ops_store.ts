@@ -157,6 +157,29 @@ export interface OpsSmsDispatchRecord {
   dispatched_at: string;
 }
 
+export interface AutoDetectConfig {
+  enabled: boolean;
+  autoPushSms: boolean;
+  minAutoSmsTier: 'ADVISORY' | 'SEVERE' | 'CRITICAL';
+  cooldownMinutes: number;
+  lastScanAt: string | null;
+  lastTriggeredCount: number;
+}
+
+export interface AutoDetectionLogEntry {
+  detection_id: string;
+  district: string;
+  hazard_type: string;
+  early_tier: 'NORMAL' | 'EARLY_WATCH' | 'ADVISORY' | 'SEVERE' | 'CRITICAL';
+  lead_time_hours: number;
+  trigger_reason: string;
+  auto_alert_published: boolean;
+  auto_sms_sent_count: number;
+  carrier_status: string;
+  detected_at: string;
+  is_drill?: boolean;
+}
+
 interface PersistedOpsState {
   checkInsByPhoneHash: Record<string, OpsCheckInRecord[]>;
   reports: OpsHazardReport[];
@@ -178,6 +201,9 @@ interface PersistedOpsState {
   smsDispatches: OpsSmsDispatchRecord[];
   authorityCallLogs: OpsAuthorityCallRecord[];
   cellBroadcastCount: number;
+  autoDetectConfig: AutoDetectConfig;
+  autoDetectionLogs: AutoDetectionLogEntry[];
+  autoAlertCooldownByKey: Record<string, number>;
 }
 
 const g = globalThis as unknown as {
@@ -400,6 +426,16 @@ function createInitialState(): PersistedOpsState {
     smsDispatches: [],
     authorityCallLogs: [],
     cellBroadcastCount: 0,
+    autoDetectConfig: {
+      enabled: true,
+      autoPushSms: true,
+      minAutoSmsTier: 'SEVERE',
+      cooldownMinutes: 60,
+      lastScanAt: null,
+      lastTriggeredCount: 0,
+    },
+    autoDetectionLogs: [],
+    autoAlertCooldownByKey: {},
   };
 }
 
@@ -414,6 +450,16 @@ export function getOpsState(): PersistedOpsState {
           parsed.smsDispatches = parsed.smsDispatches || [];
           parsed.authorityCallLogs = parsed.authorityCallLogs || [];
           parsed.cellBroadcastCount = typeof parsed.cellBroadcastCount === 'number' ? parsed.cellBroadcastCount : 0;
+          parsed.autoDetectConfig = parsed.autoDetectConfig || {
+            enabled: true,
+            autoPushSms: true,
+            minAutoSmsTier: 'SEVERE',
+            cooldownMinutes: 60,
+            lastScanAt: null,
+            lastTriggeredCount: 0,
+          };
+          parsed.autoDetectionLogs = Array.isArray(parsed.autoDetectionLogs) ? parsed.autoDetectionLogs : [];
+          parsed.autoAlertCooldownByKey = parsed.autoAlertCooldownByKey || {};
           if (parsed.shelters.length < 13 || typeof parsed.shelters[0]?.lat !== 'number') {
             parsed.shelters = buildCanonicalShelters(new Date().toISOString());
           }

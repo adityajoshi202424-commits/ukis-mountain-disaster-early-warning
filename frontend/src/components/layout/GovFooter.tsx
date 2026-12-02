@@ -58,8 +58,8 @@ export function GovFooter() {
             </Link>
           </div>
           <div>
-            <Link href="/admin" className="text-slate-500 hover:text-slate-800">
-              DMMC Staff Control Room (Restricted)
+            <Link href="/mountain-intelligence" className="hover:text-blue-700 font-medium">
+              {isHindi ? 'पर्वतीय आपदा विश्लेषण केंद्र' : 'Mountain Intelligence Hub'}
             </Link>
           </div>
         </div>

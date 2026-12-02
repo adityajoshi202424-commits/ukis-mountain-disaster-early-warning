@@ -6,6 +6,7 @@ import {
   fetchNearestHimalayanEarthquakes,
 } from '@/lib/live_telemetry';
 import { getOpsState } from '@/lib/ops_store';
+import { runEarlyWarningScan } from '@/lib/auto_early_warning';
 
 export const dynamic = 'force-dynamic';
 
@@ -203,7 +204,19 @@ export async function GET() {
     });
   }
 
-  // Merge verified SEOC / DMMC manually issued CAP alerts so citizens see them immediately
+  // Opportunistic 5-minute automated early-warning scan (keeps auto-detection & auto-SMS active 24/7)
+  const preState = getOpsState();
+  const lastScanMs = preState.autoDetectConfig.lastScanAt
+    ? Date.parse(preState.autoDetectConfig.lastScanAt)
+    : 0;
+  if (preState.autoDetectConfig.enabled && Date.now() - lastScanMs > 5 * 60_000) {
+    await runEarlyWarningScan({
+      triggerAutoDispatch: true,
+      actor: 'ukis_auto_watchdog',
+    }).catch(() => { });
+  }
+
+  // Merge verified SEOC / DMMC manually issued & auto-detected CAP alerts so citizens see them immediately
   const opsState = getOpsState();
   for (const manual of opsState.issuedAlerts.slice(0, 15)) {
     const manualDistricts = manual.district
@@ -274,8 +287,8 @@ export async function GET() {
         telemetrySnapshots['Chamoli']?.tier === 'CRITICAL'
           ? 'HALT_EVACUATE'
           : telemetrySnapshots['Chamoli']?.tier === 'SEVERE'
-          ? 'ESCORT_CAUTION'
-          : 'OPEN_MONITORED',
+            ? 'ESCORT_CAUTION'
+            : 'OPEN_MONITORED',
       rain24hMm: telemetrySnapshots['Chamoli']?.rain24h_mm ?? null,
     },
     {
@@ -285,8 +298,8 @@ export async function GET() {
         telemetrySnapshots['Rudraprayag']?.tier === 'CRITICAL'
           ? 'HALT_EVACUATE'
           : telemetrySnapshots['Rudraprayag']?.tier === 'SEVERE'
-          ? 'ESCORT_CAUTION'
-          : 'OPEN_MONITORED',
+            ? 'ESCORT_CAUTION'
+            : 'OPEN_MONITORED',
       rain24hMm: telemetrySnapshots['Rudraprayag']?.rain24h_mm ?? null,
     },
     {
@@ -296,8 +309,8 @@ export async function GET() {
         telemetrySnapshots['Uttarkashi']?.tier === 'CRITICAL'
           ? 'HALT_EVACUATE'
           : telemetrySnapshots['Uttarkashi']?.tier === 'SEVERE'
-          ? 'ESCORT_CAUTION'
-          : 'OPEN_MONITORED',
+            ? 'ESCORT_CAUTION'
+            : 'OPEN_MONITORED',
       rain24hMm: telemetrySnapshots['Uttarkashi']?.rain24h_mm ?? null,
     },
     {
@@ -307,8 +320,8 @@ export async function GET() {
         telemetrySnapshots['Pithoragarh']?.tier === 'CRITICAL'
           ? 'HALT_EVACUATE'
           : telemetrySnapshots['Pithoragarh']?.tier === 'SEVERE'
-          ? 'ESCORT_CAUTION'
-          : 'OPEN_MONITORED',
+            ? 'ESCORT_CAUTION'
+            : 'OPEN_MONITORED',
       rain24hMm: telemetrySnapshots['Pithoragarh']?.rain24h_mm ?? null,
     },
   ];
